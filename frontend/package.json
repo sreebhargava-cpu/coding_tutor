@@ -10,7 +10,7 @@
     "postinstall": "node scripts/copy-python.mjs",
     "prebuild": "node scripts/copy-python.mjs",
     "test:e2e": "playwright test",
-    "test:production": "playwright test --config playwright.production.config.ts --grep \"learner workflow|teacher creates\""
+    "test:production": "playwright test --config playwright.production.config.ts --grep \"learner workflow|teacher creates|catalog filters\""
   },
   "dependencies": {
     "@monaco-editor/react": "^4.6.0",

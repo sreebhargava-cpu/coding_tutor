@@ -13,7 +13,13 @@ A Python learning workspace combining browser execution, guided debugging, and p
 - **Predict the output:** predict first, receive server-checked feedback, then unlock execution. Five curated exercises cover loops, lists, strings, functions, and conditions.
 - **Classrooms:** teachers share join codes, assign preset or their own custom problems with optional deadlines, remove assignments, and inspect completion, attempts, hints, and recurring difficulties. Reports only include assigned problems. Learners see their own assignments and completion.
 - **Explainable quality feedback:** deterministic AST checks with a visible syntax/naming/structure/line-length rubric. Style scores never claim that a solution is correct.
-- **Existing tutoring tools:** 30 preset challenges, custom AI challenge generation, three levels of Socratic hints, contextual explanations, edge-case coaching, and progress analytics.
+- **Existing tutoring tools:** 200 preset challenges, custom AI challenge generation, three levels of Socratic hints, contextual explanations, edge-case coaching, and progress analytics.
+
+## Interview curriculum
+
+The library preserves the original 30 problems and adds 170 original exercises across 13 DSA topic groups. Topic/progress filters, combined title/topic search, and 24-card pages make the larger catalog navigable. Every new exercise includes two fixed-answer examples, three additional test cases, three hints, and boundary challenges; linked lists and trees include serialization helpers.
+
+See [CURRICULUM.md](CURRICULUM.md) for coverage, sources, representations, and validation. Rebuild the checked-in catalog with `python scripts/build_curriculum.py`. Restart the backend after upgrading to seed the additional problems; existing attempts, custom problems, and accounts remain intact.
 
 ## Setup
 

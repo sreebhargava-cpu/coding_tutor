@@ -225,3 +225,81 @@ test("teacher creates classroom and assignment; learner joins and sees work", as
   await teacher.close();
   await learner.close();
 });
+
+// Catalog coverage uses the actual browser interpreter, not a mocked executor.
+test("catalog filters paginate 200 problems and open a tree exercise", async ({
+  page,
+}) => {
+  await register(page);
+  await expect(
+    page.getByText(
+      "200 curated curriculum challenges and your custom generated problems",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(page.getByTestId("problem-card")).toHaveCount(24);
+  await page
+    .getByRole("button", { name: "Next problem page", exact: true })
+    .click();
+  await expect(
+    page.getByRole("status", { name: "Problem count" }),
+  ).toContainText("Page 2 of 9");
+  await page.getByLabel("Filter by topic").selectOption("Trees & BSTs");
+  await expect(page.getByTestId("problem-card")).toHaveCount(20);
+  await expect(
+    page.getByRole("status", { name: "Problem count" }),
+  ).toContainText("Page 1 of 1");
+  await page
+    .getByLabel("Search problems", { exact: true })
+    .fill("Nearest Leaf Depth");
+  await expect(page.getByTestId("problem-card")).toHaveCount(1);
+  await page.getByTestId("problem-card").click();
+  await expect(
+    page.getByRole("heading", { name: "Nearest Leaf Depth", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".monaco-editor").first()).toContainText(
+    "tree_from_level_order",
+  );
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByLabel("Filter by progress").selectOption("Solved");
+  await expect(page.getByTestId("problem-card")).toHaveCount(0);
+  await expect(
+    page.getByText("No problems match your current search and filters."),
+  ).toBeVisible();
+});
+
+test("all 850 new curriculum cases execute correctly inside Pyodide", async ({
+  page,
+}) => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("../../scripts/curriculum_catalog.py", import.meta.url),
+    "utf8",
+  );
+  const catalog = JSON.parse(
+    readFileSync(
+      new URL("../../backend/app/interview_curriculum.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const tests = catalog.flatMap((p: any) =>
+    p.test_cases.map((c: any) => ({
+      input: [p.id, c.input],
+      expected: c.expected,
+    })),
+  );
+  const code =
+    source +
+    '\n\ndef validate_reference(problem_id, args):\n    entry = next(p for p in CATALOG if p["id"] == problem_id)\n    return entry["oracle"](*args)\n';
+  await page.goto("/");
+  const result = await page.evaluate(
+    async ({ code, tests }) => {
+      const service = await import("/src/services/pyodideService.ts");
+      return service.executeAndTestCode(code, "validate_reference", tests);
+    },
+    { code, tests },
+  );
+  expect(result.error_message || "").toBe("");
+  expect(result.status).toBe("passed");
+  expect(result.passed_tests).toBe(850);
+});

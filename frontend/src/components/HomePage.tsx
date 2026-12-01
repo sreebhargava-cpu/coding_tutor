@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
-import { ProblemSummary } from '../types';
-import { generateCustomProblem, saveCustomProblem, deleteCustomProblem } from '../services/apiService';
+import React, { useState, useEffect } from "react";
+import { ProblemSummary } from "../types";
+import {
+  generateCustomProblem,
+  saveCustomProblem,
+  deleteCustomProblem,
+} from "../services/apiService";
 import {
   Search,
   BarChart3,
@@ -12,8 +16,8 @@ import {
   Trash2,
   AlertCircle,
   RefreshCw,
-  X
-} from 'lucide-react';
+  X,
+} from "lucide-react";
 
 interface HomePageProps {
   problems: ProblemSummary[];
@@ -25,21 +29,24 @@ interface HomePageProps {
 }
 
 const difficultyLabel = (d: string) => {
-  if (d === 'Beginner') return 'Easy';
-  if (d === 'Intermediate') return 'Medium';
-  if (d === 'Advanced') return 'Hard';
+  if (d === "Beginner") return "Easy";
+  if (d === "Intermediate") return "Medium";
+  if (d === "Advanced") return "Hard";
   return d;
 };
 
 const difficultyColor = (d: string) => {
   const label = difficultyLabel(d);
-  if (label === 'Easy') return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
-  if (label === 'Medium') return 'text-amber-400 bg-amber-500/10 border-amber-500/20';
-  if (label === 'Hard') return 'text-rose-400 bg-rose-500/10 border-rose-500/20';
-  return 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20';
+  if (label === "Easy")
+    return "text-emerald-400 bg-emerald-500/10 border-emerald-500/20";
+  if (label === "Medium")
+    return "text-amber-400 bg-amber-500/10 border-amber-500/20";
+  if (label === "Hard")
+    return "text-rose-400 bg-rose-500/10 border-rose-500/20";
+  return "text-indigo-400 bg-indigo-500/10 border-indigo-500/20";
 };
 
-type DifficultyFilter = 'All' | 'Easy' | 'Medium' | 'Hard' | 'Custom';
+type DifficultyFilter = "All" | "Easy" | "Medium" | "Hard" | "Custom";
 
 export const HomePage: React.FC<HomePageProps> = ({
   problems,
@@ -48,35 +55,69 @@ export const HomePage: React.FC<HomePageProps> = ({
   onRefreshProblems,
   lastProblemId,
 }) => {
-  const [search, setSearch] = useState('');
-  const [difficultyFilter, setDifficultyFilter] = useState<DifficultyFilter>('All');
+  const [search, setSearch] = useState("");
+  const [difficultyFilter, setDifficultyFilter] =
+    useState<DifficultyFilter>("All");
+  const [topicFilter, setTopicFilter] = useState("All topics");
+  const [progressFilter, setProgressFilter] = useState("All progress");
+  const [page, setPage] = useState(1);
+  const pageSize = 24;
+  const topics = [...new Set(problems.map((p) => p.category))].sort();
+  const presetCount = problems.filter((p) => p.is_preset !== false).length;
+  useEffect(() => {
+    setPage(1);
+  }, [search, difficultyFilter, topicFilter, progressFilter]);
 
   // Custom problem modal & preview state
   const [customModalOpen, setCustomModalOpen] = useState(false);
-  const [customPrompt, setCustomPrompt] = useState('');
+  const [customPrompt, setCustomPrompt] = useState("");
   const [customLoading, setCustomLoading] = useState(false);
   const [customError, setCustomError] = useState<string | null>(null);
   const [previewProblem, setPreviewProblem] = useState<any | null>(null);
   const [savingCustom, setSavingCustom] = useState(false);
 
-  const lastProblem = lastProblemId ? problems.find((p) => p.id === lastProblemId) : null;
+  const lastProblem = lastProblemId
+    ? problems.find((p) => p.id === lastProblemId)
+    : null;
 
   const filteredProblems = problems.filter((p) => {
-    const matchesSearch = p.title.toLowerCase().includes(search.toLowerCase());
+    const matchesSearch = `${p.title} ${p.category} ${p.learning_objective}`
+      .toLowerCase()
+      .includes(search.trim().toLowerCase());
     const label = difficultyLabel(p.difficulty);
     const isCustom = !p.is_preset;
 
     let matchesDifficulty = true;
-    if (difficultyFilter === 'Custom') {
+    if (difficultyFilter === "Custom") {
       matchesDifficulty = isCustom;
-    } else if (difficultyFilter !== 'All') {
+    } else if (difficultyFilter !== "All") {
       matchesDifficulty = label === difficultyFilter;
     }
 
-    return matchesSearch && matchesDifficulty;
+    const matchesTopic =
+      topicFilter === "All topics" || p.category === topicFilter;
+    const matchesProgress =
+      progressFilter === "All progress" ||
+      (progressFilter === "Solved" ? p.is_solved : !p.is_solved);
+    return (
+      matchesSearch && matchesDifficulty && matchesTopic && matchesProgress
+    );
   });
 
-  const filterTabs: DifficultyFilter[] = ['All', 'Easy', 'Medium', 'Hard', 'Custom'];
+  const totalPages = Math.max(1, Math.ceil(filteredProblems.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const visibleProblems = filteredProblems.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize,
+  );
+
+  const filterTabs: DifficultyFilter[] = [
+    "All",
+    "Easy",
+    "Medium",
+    "Hard",
+    "Custom",
+  ];
 
   const handleGenerateCustom = async () => {
     if (!customPrompt.trim()) return;
@@ -87,7 +128,10 @@ export const HomePage: React.FC<HomePageProps> = ({
       const generated = await generateCustomProblem(customPrompt);
       setPreviewProblem(generated);
     } catch (err: any) {
-      setCustomError(err.message || 'Custom problem generation failed. Please ensure Gemini API is configured.');
+      setCustomError(
+        err.message ||
+          "Custom problem generation failed. Please ensure Gemini API is configured.",
+      );
     } finally {
       setCustomLoading(false);
     }
@@ -101,24 +145,27 @@ export const HomePage: React.FC<HomePageProps> = ({
       if (onRefreshProblems) onRefreshProblems();
       setCustomModalOpen(false);
       setPreviewProblem(null);
-      setCustomPrompt('');
+      setCustomPrompt("");
       onStartProblem(res.id);
     } catch (err: any) {
-      setCustomError(err.message || 'Failed to save problem.');
+      setCustomError(err.message || "Failed to save problem.");
     } finally {
       setSavingCustom(false);
     }
   };
 
-  const handleDeleteProblem = async (e: React.MouseEvent, problem: ProblemSummary) => {
+  const handleDeleteProblem = async (
+    e: React.MouseEvent,
+    problem: ProblemSummary,
+  ) => {
     e.stopPropagation();
     if (problem.is_preset) {
-      alert('Preset curriculum problems cannot be deleted.');
+      alert("Preset curriculum problems cannot be deleted.");
       return;
     }
 
     const confirmed = window.confirm(
-      `Delete custom problem "${problem.title}"?\n\nWarning: This will permanently delete the problem definition and all ${problem.attempt_count} associated coding attempt records.`
+      `Delete custom problem "${problem.title}"?\n\nWarning: This will permanently delete the problem definition and all ${problem.attempt_count} associated coding attempt records.`,
     );
     if (!confirmed) return;
 
@@ -133,7 +180,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   return (
     <div className="h-full overflow-y-auto bg-slate-950 text-slate-200">
       <div className="max-w-6xl mx-auto px-6 py-8 space-y-10">
-
         {/* ── Hero Section ── */}
         <section className="text-center space-y-4 pt-4">
           <div className="flex items-center justify-center gap-3 mb-2">
@@ -145,21 +191,26 @@ export const HomePage: React.FC<HomePageProps> = ({
             AI-Powered Adaptive Coding Tutor
           </h1>
           <p className="text-slate-400 text-lg max-w-2xl mx-auto leading-relaxed">
-            Learn Python through Socratic questioning. Get personalized hints, concept explanations,
-            and real-time feedback — without being handed the answer.
+            Learn Python through Socratic questioning. Get personalized hints,
+            concept explanations, and real-time feedback — without being handed
+            the answer.
           </p>
 
           <div className="flex items-center justify-center gap-4 pt-2 flex-wrap">
             <div className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 text-sm">
-              <span className="text-indigo-400 font-bold">{problems.length}</span>{' '}
-              <span className="text-slate-400">Curated &amp; Custom Problems</span>
+              <span className="text-indigo-400 font-bold">
+                {problems.length}
+              </span>{" "}
+              <span className="text-slate-400">
+                Curated &amp; Custom Problems
+              </span>
             </div>
             <div className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 text-sm">
-              <span className="text-emerald-400 font-bold">Pyodide Wasm</span>{' '}
+              <span className="text-emerald-400 font-bold">Pyodide Wasm</span>{" "}
               <span className="text-slate-400">Browser Execution</span>
             </div>
             <div className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 text-sm">
-              <span className="text-violet-400 font-bold">3-Tier Hints</span>{' '}
+              <span className="text-violet-400 font-bold">3-Tier Hints</span>{" "}
               <span className="text-slate-400">Socratic Mentoring</span>
             </div>
           </div>
@@ -180,7 +231,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </span>
                   )}
                 </div>
-                <h2 className="text-xl font-bold text-white">{lastProblem.title}</h2>
+                <h2 className="text-xl font-bold text-white">
+                  {lastProblem.title}
+                </h2>
                 <div className="flex items-center gap-2 text-xs text-slate-400 flex-wrap">
                   <span
                     className={`px-2 py-0.5 rounded-full border font-medium ${difficultyColor(lastProblem.difficulty)}`}
@@ -212,9 +265,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
                   Ready to Start?
                 </span>
-                <h2 className="text-xl font-bold text-white">Start your first Python challenge</h2>
+                <h2 className="text-xl font-bold text-white">
+                  Start your first Python challenge
+                </h2>
                 <p className="text-xs text-slate-400">
-                  Select any problem from the library below or generate a custom AI challenge.
+                  Select any problem from the library below or generate a custom
+                  AI challenge.
                 </p>
               </div>
               {problems.length > 0 && (
@@ -235,9 +291,12 @@ export const HomePage: React.FC<HomePageProps> = ({
         <section className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-bold text-white tracking-tight">Problem Library</h2>
+              <h2 className="text-2xl font-bold text-white tracking-tight">
+                Problem Library
+              </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                30 curated curriculum challenges and your custom generated problems
+                {presetCount} curated curriculum challenges and your custom
+                generated problems
               </p>
             </div>
 
@@ -257,7 +316,8 @@ export const HomePage: React.FC<HomePageProps> = ({
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
               <input
                 type="text"
-                placeholder="Search problems by title..."
+                aria-label="Search problems"
+                placeholder="Search titles or topics..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
@@ -271,8 +331,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                   onClick={() => setDifficultyFilter(tab)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                     difficultyFilter === tab
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   {tab}
@@ -281,6 +341,64 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-xs text-slate-400">
+              Topic
+              <select
+                aria-label="Filter by topic"
+                className="hub-input"
+                value={topicFilter}
+                onChange={(e) => setTopicFilter(e.target.value)}
+              >
+                <option>All topics</option>
+                {topics.map((topic) => (
+                  <option key={topic} value={topic}>
+                    {topic} (
+                    {problems.filter((p) => p.category === topic).length})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs text-slate-400">
+              Progress
+              <select
+                aria-label="Filter by progress"
+                className="hub-input"
+                value={progressFilter}
+                onChange={(e) => setProgressFilter(e.target.value)}
+              >
+                <option>All progress</option>
+                <option>Unsolved</option>
+                <option>Solved</option>
+              </select>
+            </label>
+            <span
+              role="status"
+              aria-label="Problem count"
+              className="text-xs text-slate-400 pb-2"
+            >
+              {filteredProblems.length} matching problems · Page {safePage} of{" "}
+              {totalPages}
+            </span>
+            <div className="flex gap-2 ml-auto">
+              <button
+                className="hub-button"
+                aria-label="Previous problem page"
+                disabled={safePage <= 1}
+                onClick={() => setPage(safePage - 1)}
+              >
+                Previous
+              </button>
+              <button
+                className="hub-button"
+                aria-label="Next problem page"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(safePage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
           {/* Problem Cards Grid */}
           {filteredProblems.length === 0 ? (
             <div className="text-center py-16 text-slate-500">
@@ -288,9 +406,19 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredProblems.map((problem) => (
+              {visibleProblems.map((problem) => (
                 <div
                   key={problem.id}
+                  data-testid="problem-card"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={problem.title}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onStartProblem(problem.id);
+                    }
+                  }}
                   onClick={() => onStartProblem(problem.id)}
                   className="group relative cursor-pointer text-left rounded-xl bg-slate-900/70 border border-slate-800 hover:border-indigo-500/50 hover:bg-slate-900 p-4 space-y-3 transition-all duration-150 hover:shadow-lg hover:shadow-indigo-500/5"
                 >
@@ -333,8 +461,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                     <span>
                       {problem.attempt_count > 0
-                        ? `${problem.attempt_count} attempt${problem.attempt_count !== 1 ? 's' : ''}`
-                        : 'Unattempted'}
+                        ? `${problem.attempt_count} attempt${problem.attempt_count !== 1 ? "s" : ""}`
+                        : "Unattempted"}
                     </span>
                     <span className="text-indigo-400 font-medium opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
                       Open <ArrowRight className="h-3 w-3" />
@@ -366,7 +494,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="p-4 border-b border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-indigo-400" />
-                <h3 className="text-base font-bold text-white">Create Custom Python Challenge</h3>
+                <h3 className="text-base font-bold text-white">
+                  Create Custom Python Challenge
+                </h3>
               </div>
               <button
                 onClick={() => setCustomModalOpen(false)}
@@ -380,8 +510,9 @@ export const HomePage: React.FC<HomePageProps> = ({
               {!previewProblem ? (
                 <>
                   <p className="text-xs text-slate-400">
-                    Describe any algorithm, problem, or topic you'd like to practice in Python.
-                    Gemini will generate starter code, valid test cases, and progressive hints.
+                    Describe any algorithm, problem, or topic you'd like to
+                    practice in Python. Gemini will generate starter code, valid
+                    test cases, and progressive hints.
                   </p>
                   <textarea
                     rows={4}
@@ -404,8 +535,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                       disabled={customLoading || !customPrompt.trim()}
                       className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold shadow transition ${
                         customLoading || !customPrompt.trim()
-                          ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                          : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30'
+                          ? "bg-slate-800 text-slate-500 cursor-not-allowed"
+                          : "bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30"
                       }`}
                     >
                       {customLoading ? (
@@ -425,19 +556,25 @@ export const HomePage: React.FC<HomePageProps> = ({
               ) : (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-emerald-400">Preview Challenge</span>
+                    <span className="text-xs font-semibold text-emerald-400">
+                      Preview Challenge
+                    </span>
                     <button
                       onClick={handleGenerateCustom}
                       disabled={customLoading}
                       className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
                     >
-                      <RefreshCw className={`h-3 w-3 ${customLoading ? 'animate-spin' : ''}`} />
+                      <RefreshCw
+                        className={`h-3 w-3 ${customLoading ? "animate-spin" : ""}`}
+                      />
                       Regenerate
                     </button>
                   </div>
 
                   <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                    <h4 className="text-base font-bold text-white">{previewProblem.title}</h4>
+                    <h4 className="text-base font-bold text-white">
+                      {previewProblem.title}
+                    </h4>
                     <div className="flex gap-2">
                       <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">
                         {previewProblem.difficulty}
@@ -471,7 +608,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       disabled={savingCustom}
                       className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition"
                     >
-                      {savingCustom ? 'Saving...' : 'Save & Open Challenge'}
+                      {savingCustom ? "Saving..." : "Save & Open Challenge"}
                     </button>
                   </div>
                 </div>

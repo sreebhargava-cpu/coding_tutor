@@ -13,6 +13,7 @@ from . import auth
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("main")
 
+
 def seed_database():
     """Seeds predefined problems if the database is fresh or updates missing fields."""
     db = SessionLocal()
@@ -37,36 +38,54 @@ def seed_database():
                     edge_cases=edge_cases_json,
                     order_index=p_data.get("order_index", 0),
                     is_preset=True,
-                    hints=hints_json
+                    hints=hints_json,
                 )
                 db.add(problem)
             else:
                 existing.hints = hints_json
                 existing.is_preset = True
                 existing.difficulty = p_data["difficulty"]
+                # Refresh canonical content without changing problem IDs or learner attempts.
+                for field in (
+                    "title",
+                    "category",
+                    "description",
+                    "learning_objective",
+                    "starter_code",
+                    "function_name",
+                    "solution_approach",
+                    "order_index",
+                ):
+                    setattr(existing, field, p_data[field])
+                existing.test_cases = test_cases_json
+                existing.edge_cases = edge_cases_json
         db.commit()
         logger.info("Database seeded with predefined problems.")
     except Exception as e:
         logger.error(f"Error seeding database: {e}")
         db.rollback()
+        raise
     finally:
         db.close()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: create tables, migrate, and seed problems
     Base.metadata.create_all(bind=engine)
     from .migrations import migrate
+
     migrate(engine)
     seed_database()
     yield
     # Shutdown
 
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="Backend API for AI-Powered Adaptive Coding Tutor",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
 # Enable CORS for local dev servers
@@ -90,26 +109,32 @@ app.include_router(problems.router)
 app.include_router(tutor.router)
 app.include_router(progress.router)
 
+
 @app.get("/api/status")
 def api_status():
     from .ai_service import get_gemini_client
+
     client = get_gemini_client()
     return {"gemini_available": client is not None}
+
 
 @app.get("/api/health")
 def health_check():
     return {"status": "ok"}
 
+
 # Mount built frontend static files if present
 frontend_dist = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 if frontend_dist.exists():
-    app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
+    app.mount(
+        "/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend"
+    )
 else:
+
     @app.get("/")
     def root():
         return {
             "status": "online",
             "service": settings.PROJECT_NAME,
-            "docs_url": "/docs"
+            "docs_url": "/docs",
         }
-

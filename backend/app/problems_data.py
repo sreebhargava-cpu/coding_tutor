@@ -1,4 +1,4 @@
-# Curated Predefined Coding Problems (30 Total: 10 Easy, 10 Medium, 10 Hard)
+# Original 30-problem foundation; expanded below with 170 interview-pattern exercises.
 PREDEFINED_PROBLEMS = [
     {
         "id": "p1_celsius_to_fahrenheit",
@@ -2972,3 +2972,12 @@ PREDEFINED_PROBLEMS = [
         ]
     }
 ]
+
+
+# Runtime loads data only. Reference oracles live exclusively in build/test tooling.
+import json as _json
+from pathlib import Path as _Path
+
+PREDEFINED_PROBLEMS += _json.loads(
+    _Path(__file__).with_name("interview_curriculum.json").read_text(encoding="utf-8")
+)
