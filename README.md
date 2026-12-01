@@ -1,68 +1,70 @@
-# AI-Powered Adaptive Coding Tutor
+# Adaptive Coding Tutor
 
-An intelligent, interactive coding tutor designed to help students learn programming through guided Socratic discovery rather than direct answers.
+A Python learning workspace combining browser execution, guided debugging, and practice based on each learner's history.
 
-## Architecture & Features
+## Features
 
-* **In-Browser Python Execution**: Powered by Pyodide (WebAssembly) capturing stdout, stderr, exception types, and execution time.
-* **Monaco Editor Workspace**: Professional code editing with syntax highlighting, line numbers, and keyboard shortcuts (`Ctrl+Enter` to run).
-* **Curriculum System**: Predefined Python problems spanning Variables, Conditions, Loops, Strings, Lists & Indexing, Dictionaries, Functions, and Data Structures.
-* **Socratic Debugging & 3-Level Hints**:
-  * **Level 1 (Conceptual)**: Broad question provoking thoughts about the underlying principle.
-  * **Level 2 (Directional)**: Focused clue pointing toward where the discrepancy originates.
-  * **Level 3 (Specific)**: Targeted insight comparing expected vs actual state without giving away the direct code.
-* **Plain-English Error Explanations**: Contextual translations of technical tracebacks (`IndexError`, `TypeError`, `KeyError`, `ZeroDivisionError`).
-* **Concept Explanations in Context**: Highlight any code snippet in the editor and click "Explain" for an instant contextual breakdown and mini-example.
-* **Code Quality Coaching**: Evaluates working code for readability, nesting, variable naming, and idiomatic Python practices with a score out of 100.
-* **Edge-Case Challenges**: Once basic tests pass, students are challenged with boundary inputs (empty lists, duplicates, negative numbers).
-* **Progress Dashboard**: Interactive Recharts analytics tracking problem completion, recurring weaknesses, and personal recommendations.
+- **Learner and teacher accounts:** scrypt password hashes, revocable seven-day sessions, per-account progress and browser drafts. Teachers only see students who join their own classrooms.
+- **Interruptible Python:** Pyodide runs in a disposable Web Worker. Stop terminates it immediately; a ten-second execution timeout handles infinite loops. Captured output is capped at 50,000 characters per stream. Each run gets a fresh interpreter.
+- **Execution visualizer:** replay the first visible test, highlight source lines, inspect variables and the call stack, step forward/back, or play automatically. Line events show state before the line executes; return events show its return value. Recordings are capped at 500 events and variable representations at 300 characters.
+- **Adaptive learning path:** concept mastery uses the last ten attempts per category, weighted toward recent attempts and discounted for hint use. Mastery requires two distinct solved problems and an 80% score. Due reviews and unsolved foundational problems receive priority.
+- **Mistake notebook:** failed attempts create editable notes with related practice. A successful reattempt schedules revision after 2, 4, 8, 16, then 30 days. New failures make the note due again.
+- **Attempt history:** compare two saved submissions in a read-only line diff and save a reflection explaining the fix. The latest 200 attempts are available.
+- **Predict the output:** predict first, receive server-checked feedback, then unlock execution. Five curated exercises cover loops, lists, strings, functions, and conditions.
+- **Classrooms:** teachers share join codes, assign preset or their own custom problems with optional deadlines, remove assignments, and inspect completion, attempts, hints, and recurring difficulties. Reports only include assigned problems. Learners see their own assignments and completion.
+- **Explainable quality feedback:** deterministic AST checks with a visible syntax/naming/structure/line-length rubric. Style scores never claim that a solution is correct.
+- **Existing tutoring tools:** 30 preset challenges, custom AI challenge generation, three levels of Socratic hints, contextual explanations, edge-case coaching, and progress analytics.
 
----
+## Setup
 
-## Quick Start Guide
+Requires Python 3.12+ and Node.js 22.12+ (or Node.js 24).
 
-### 1. Unified Full-Stack Launch (Recommended)
-You can run the entire application (Backend API + Built React UI) with a single command:
+From the repository root, in Windows PowerShell:
 
 ```powershell
-python backend/run.py
-```
-Open your browser and navigate to:
-**http://localhost:8000**
-
----
-
-### 2. Dual-Server Development Mode
-
-#### Start Backend:
-```powershell
-cd backend
-python run.py
-```
-*(Backend runs on `http://localhost:8000`)*
-
-#### Start Frontend Dev Server:
-```powershell
+python -m venv .venv
+.venv/Scripts/python -m pip install -r backend/requirements-dev.txt
 cd frontend
-npm run dev
-```
-*(Frontend runs on `http://localhost:3000` with hot-module reloading and proxying to `/api`)*
-
----
-
-### Configuration (Optional Gemini API Key)
-The tutor includes an intelligent contextual fallback engine that works offline. To enable live Gemini API generation, create a `.env` file in the project root:
-
-```env
-GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-2.5-flash
+npm ci
+npm run build
+cd ..
+.venv/Scripts/python backend/run.py
 ```
 
----
+On macOS/Linux use `.venv/bin/python` instead. Open http://localhost:8000 and create an account. Use a teacher account to create classrooms and a separate learner account to join. No default credentials are shipped.
 
-### Running Automated Test Suite
-To verify all backend endpoints, Socratic hint progressions, error explanations, and progress metrics:
+For development, start the backend as above and run `npm run dev` inside `frontend` in a second terminal. Open http://localhost:3000. `API_TARGET` overrides the development proxy destination if needed.
+
+`npm ci` copies the pinned Python runtime into `frontend/public/python`; builds include these assets and a local Monaco editor. Execution does not require a third-party CDN. Installing dependencies still requires network access.
+
+### Optional AI configuration
+
+Copy `.env.example` to `.env` in the root and supply your Gemini key. `backend/.env` is also supported. Without a key, preset hints and fallback explanations work; custom AI problem generation and custom-problem hints require Gemini. Quality analysis, learning tools, and classrooms work without an AI key.
+
+Code and relevant execution context are sent to Gemini when live tutoring is enabled. Passwords and session credentials are not included in tutor prompts.
+
+### Existing databases
+
+Startup applies an idempotent SQLite migration without deleting old attempts or interactions. Previous shared records are isolated under the reserved `legacy` owner and are not exposed to newly registered accounts. Existing unowned custom problems remain in the database but are not shared with new users. Back up an existing database before upgrading. Fresh installations start with only the preset curriculum.
+
+`DATABASE_URL` defaults to `sqlite:///./coding_tutor.db`, relative to the backend process working directory. Use an absolute SQLite URL to choose a stable location. SQLite is the supported migration target for this release.
+
+## Verification
 
 ```powershell
-python backend/tests/test_api.py
+.venv/Scripts/python -m pytest backend/tests -q
+cd frontend
+npm run build
+npx playwright install chromium
+$env:TEST_PYTHON = (Resolve-Path ../.venv/Scripts/python.exe).Path
+npm run test:e2e
+npm run test:production
 ```
+
+On macOS/Linux run `TEST_PYTHON=../.venv/bin/python npm run test:e2e` for the last command.
+
+Backend tests create a fresh temporary SQLite database for each test. Browser tests start isolated servers on ports 8317 and 3317, use `frontend/test-browser.db`, and exercise the actual Pyodide worker. They cover accounts, saved code, submissions, tracing, prediction, history/reflections, classrooms, infinite-loop cancellation, timeout recovery, expected exceptions, input, and output limits. GitHub Actions runs the API tests, frontend build, and browser suite.
+
+## Deployment boundaries
+
+Use HTTPS and a reverse proxy with login/API rate limits for public deployment. Sessions are bearer tokens in browser local storage; use trusted dependencies and a restrictive script policy. Classroom statistics represent browser practice results, not tamper-proof examination grades. The worker isolates execution between runs and keeps it off the UI thread; it is not a security boundary for hostile code or a hard memory quota. Password recovery, email verification, and managed production hosting are outside this release.

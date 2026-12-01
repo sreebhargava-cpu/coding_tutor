@@ -422,68 +422,49 @@ def coach_code_quality(
     problem_title: str,
     student_code: str
 ) -> CodeQualityResponse:
-    """Evaluates working code for readability, PEP 8, unnecessary complexity, and structure."""
-    system_prompt = (
-        "You are a Senior Python Software Engineer coaching a student. "
-        "Evaluate code quality, readability, variable names, excessive nesting, and Pythonic practices. "
-        "Ask questions rather than rewriting everything. Return strictly valid JSON."
-    )
-    prompt = f"""
-Problem: {problem_title}
-Student's Code:
-```python
-{student_code}
-```
-
-Return ONLY JSON:
-{{
-  "score": <integer from 1 to 100 based on code quality and clean style>,
-  "readability_feedback": "Paragraph summarizing how easy or difficult the code is to read and understand",
-  "strengths": ["List of 2-3 things the student did well (e.g. clear logic, concise check)"],
-  "improvement_questions": ["List of 2-3 Socratic questions prompting better names, less nesting, or fewer temp variables"],
-  "pythonic_tips": ["List of 2 actionable tips on idiomatic Python (e.g. list comprehensions, dict.get, in operator)"]
-}}
-"""
-    raw = call_gemini(prompt, system_instruction=system_prompt)
-    parsed = extract_json(raw) if raw else None
-
-    if parsed and "readability_feedback" in parsed:
-        return CodeQualityResponse(
-            score=parsed.get("score", 85),
-            readability_feedback=parsed.get("readability_feedback", "Your code executes properly!"),
-            strengths=parsed.get("strengths", ["Logical structure is sound"]),
-            improvement_questions=parsed.get("improvement_questions", ["Could variable names be more descriptive?"]),
-            pythonic_tips=parsed.get("pythonic_tips", ["Consider using Python built-in helpers"])
-        )
-
-    # Heuristic fallback
-    lines = [l for l in student_code.splitlines() if l.strip()]
-    score = 80
-    strengths = ["Your code successfully addresses the functional requirements."]
-    questions = []
-    tips = []
-
-    if any(len(l) - len(l.lstrip()) > 12 for l in lines):
-        questions.append("Notice deep nesting in your code. Could early returns or guard clauses flatten the structure?")
-        score -= 10
+    """Deterministic, explainable style checks; never infer correctness from style."""
+    import ast
+    import re
+    rubric = {"syntax": 40, "naming": 20, "structure": 20, "line_length": 20}
+    findings, strengths = [], []
+    try:
+        tree = ast.parse(student_code)
+    except SyntaxError as exc:
+        rubric["syntax"] = 0
+        return CodeQualityResponse(score=0, source="AST analysis", rubric={k: 0 for k in rubric},
+            findings=[f"Line {exc.lineno}: {exc.msg}"], strengths=[],
+            readability_feedback="Fix the syntax error before evaluating style. Functional correctness has not been evaluated.",
+            improvement_questions=["What does Python expect at the reported line?"], pythonic_tips=[])
+    strengths.append("Python can parse this code.")
+    functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    names = {n.name for n in functions} | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    invalid = sorted(n for n in names if not re.fullmatch(r"[a-z_][a-z0-9_]*|[A-Z][A-Z0-9_]*", n))
+    if invalid:
+        rubric["naming"] -= min(20, len(invalid) * 5)
+        findings.append("Use snake_case or UPPER_CASE for: " + ", ".join(invalid))
     else:
-        strengths.append("Good control of nesting and indentation depth.")
-
-    if any(var in student_code for var in ["temp", "flag", "x", "a", "b"]):
-        questions.append("Are single-letter or generic variable names like 'temp' conveying their clear purpose?")
-        tips.append("Use descriptive variable names such as `total_sum` or `word_counts` to make your code self-documenting.")
-    else:
-        strengths.append("Clean and understandable variable naming.")
-
-    tips.append("Follow PEP 8 guidelines for 4-space indentation and snake_case function naming.")
-
-    return CodeQualityResponse(
-        score=score,
-        readability_feedback="Your solution is functional and clean. Looking closely at naming and structure can elevate it further.",
-        strengths=strengths,
-        improvement_questions=questions or ["Could any temporary variables be simplified?"],
-        pythonic_tips=tips
-    )
+        strengths.append("Checked function and variable names follow Python naming conventions.")
+    def depth(node, level=0):
+        level += isinstance(node, (ast.If, ast.For, ast.While, ast.Try, ast.With))
+        return max([level] + [depth(child, level) for child in ast.iter_child_nodes(node)])
+    if depth(tree) > 3:
+        rubric["structure"] -= 10
+        findings.append("Control-flow nesting exceeds three levels; consider a helper or guard clause.")
+    if any(len(list(ast.walk(f))) > 120 for f in functions):
+        rubric["structure"] -= 10
+        findings.append("A function has more than 120 AST nodes; consider smaller responsibilities.")
+    long_lines = [str(i) for i, line in enumerate(student_code.splitlines(), 1) if len(line) > 88]
+    if long_lines:
+        rubric["line_length"] -= min(20, 5 * len(long_lines))
+        findings.append("Lines longer than 88 characters: " + ", ".join(long_lines))
+    if not student_code.strip() or all(isinstance(n, (ast.Pass, ast.FunctionDef, ast.arguments, ast.arg, ast.Module)) for n in ast.walk(tree)):
+        findings.append("This code is empty or contains only placeholders; implement behavior before assessing it.")
+        rubric["structure"] = 0
+    return CodeQualityResponse(score=sum(rubric.values()), source="AST analysis", rubric=rubric,
+        findings=findings, strengths=strengths,
+        readability_feedback="Style-only assessment: syntax 40, naming 20, structure 20, line length 20. Passing tests is a separate measure of correctness.",
+        improvement_questions=["Which finding can you address while preserving your test results?"] if findings else ["Can you explain why your approach handles the boundary cases?"],
+        pythonic_tips=["Use four-space indentation and descriptive snake_case names."])
 
 # ==============================================================================
 # 5. EDGE-CASE COACHING (Section 15)

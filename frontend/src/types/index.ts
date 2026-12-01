@@ -8,7 +8,7 @@ export interface TestCase {
 export interface ProblemSummary {
   id: string;
   title: string;
-  difficulty: 'Beginner' | 'Intermediate' | 'Advanced';
+  difficulty: "Beginner" | "Intermediate" | "Advanced";
   category: string;
   learning_objective: string;
   order_index: number;
@@ -45,7 +45,12 @@ export interface TestResultDetail {
 }
 
 export interface ExecutionResult {
-  status: 'passed' | 'wrong_answer' | 'runtime_error' | 'syntax_error' | 'timeout';
+  status:
+    | "passed"
+    | "wrong_answer"
+    | "runtime_error"
+    | "syntax_error"
+    | "timeout";
   error_type?: string;
   error_message?: string;
   error_line?: number;
@@ -86,6 +91,9 @@ export interface ExplainConceptResponse {
 }
 
 export interface CodeQualityResponse {
+  source: string;
+  rubric: Record<string, number>;
+  findings: string[];
   score: number;
   readability_feedback: string;
   strengths: string[];

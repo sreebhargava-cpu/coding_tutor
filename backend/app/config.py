@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 
 # Load .env file from project root or backend folder
 env_path = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=env_path.parent / ".env")
 load_dotenv(dotenv_path=env_path)
 
 class Settings:

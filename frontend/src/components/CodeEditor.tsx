@@ -1,8 +1,25 @@
-import React, { useRef, useState } from 'react';
-import Editor, { OnMount } from '@monaco-editor/react';
-import { Play, RotateCcw, Copy, Check, HelpCircle, Terminal, FlaskConical } from 'lucide-react';
+import React, { useRef, useState } from "react";
+import Editor, { OnMount, loader } from "@monaco-editor/react";
+import {
+  Play,
+  RotateCcw,
+  Copy,
+  Check,
+  HelpCircle,
+  Terminal,
+  FlaskConical,
+} from "lucide-react";
+
+import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
+import "monaco-editor/esm/vs/basic-languages/python/python.contribution.js";
+import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker.js?worker";
+(self as any).MonacoEnvironment = { getWorker: () => new EditorWorker() };
+loader.config({ monaco });
 
 interface CodeEditorProps {
+  disabled?: boolean;
+  onStop: () => void;
+  onTrace: () => void;
   code: string;
   onChange: (value: string) => void;
   onRun: () => void;
@@ -14,6 +31,9 @@ interface CodeEditorProps {
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({
   code,
+  disabled,
+  onStop,
+  onTrace,
   onChange,
   onRun,
   onRunWithInput,
@@ -21,11 +41,28 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   isRunning,
   onExplainSelection,
 }) => {
+  const latest = useRef({
+    isRunning,
+    disabled,
+    isScriptMode: false,
+    programInput: "",
+    onRun,
+    onRunWithInput,
+  });
   const editorRef = useRef<any>(null);
-  const [selectedText, setSelectedText] = useState<string>('');
+  const [selectedText, setSelectedText] = useState<string>("");
   const [copied, setCopied] = useState<boolean>(false);
   const [isScriptMode, setIsScriptMode] = useState<boolean>(false);
-  const [programInput, setProgramInput] = useState<string>('');
+  const [programInput, setProgramInput] = useState<string>("");
+
+  latest.current = {
+    isRunning,
+    disabled,
+    isScriptMode,
+    programInput,
+    onRun,
+    onRunWithInput,
+  };
 
   const handleEditorDidMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -36,17 +73,16 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       if (selection && selection.trim().length > 1) {
         setSelectedText(selection.trim());
       } else {
-        setSelectedText('');
+        setSelectedText("");
       }
     });
 
     // Add Ctrl+Enter shortcut to run code (mode-aware)
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-      if (isScriptMode) {
-        onRunWithInput(programInput);
-      } else {
-        onRun();
-      }
+      if (latest.current.isRunning || latest.current.disabled) return;
+      if (latest.current.isScriptMode)
+        latest.current.onRunWithInput(latest.current.programInput);
+      else latest.current.onRun();
     });
   };
 
@@ -66,10 +102,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   return (
     <div className="h-full flex flex-col bg-slate-900 border-l border-r border-slate-800">
       {/* Editor Header Toolbar */}
-      <div className="bg-slate-850 px-4 py-2 border-b border-slate-800 flex items-center justify-between text-xs">
+      <div className="bg-slate-850 px-4 py-2 border-b border-slate-800 flex flex-wrap gap-2 items-center justify-between text-xs">
         <div className="flex items-center space-x-2">
-          <span className="font-mono text-slate-300 font-medium">solution.py</span>
-          <span className="text-[11px] text-slate-500 font-mono">Python 3.14 (Pyodide)</span>
+          <span className="font-mono text-slate-300 font-medium">
+            solution.py
+          </span>
+          <span className="text-[11px] text-slate-500 font-mono">
+            Python · Pyodide
+          </span>
         </div>
 
         <div className="flex items-center space-x-2">
@@ -81,7 +121,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               title="Ask AI Tutor to explain selected code concept"
             >
               <HelpCircle className="h-3.5 w-3.5" />
-              <span>Explain "{selectedText.length > 16 ? selectedText.slice(0, 14) + '...' : selectedText}"</span>
+              <span>
+                Explain "
+                {selectedText.length > 16
+                  ? selectedText.slice(0, 14) + "..."
+                  : selectedText}
+                "
+              </span>
             </button>
           )}
 
@@ -91,7 +137,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded transition"
             title="Copy code to clipboard"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
           </button>
 
           {/* Reset Button */}
@@ -109,8 +159,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               onClick={() => setIsScriptMode(false)}
               className={`flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold transition ${
                 !isScriptMode
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
               title="Run & Test mode: tests against predefined test cases"
             >
@@ -121,8 +171,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               onClick={() => setIsScriptMode(true)}
               className={`flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold transition ${
                 isScriptMode
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? "bg-emerald-600 text-white"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
               title="Run Script mode: execute as a script with custom input()"
             >
@@ -135,15 +185,17 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           {!isScriptMode ? (
             <button
               onClick={onRun}
-              disabled={isRunning}
+              disabled={isRunning || disabled}
               className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg font-semibold shadow transition ${
                 isRunning
-                  ? 'bg-indigo-700/60 text-indigo-200 cursor-not-allowed'
-                  : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30'
+                  ? "bg-indigo-700/60 text-indigo-200 cursor-not-allowed"
+                  : "bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30"
               }`}
             >
-              <Play className={`h-3.5 w-3.5 ${isRunning ? 'animate-spin' : 'fill-white'}`} />
-              <span>{isRunning ? 'Executing...' : 'Run Code'}</span>
+              <Play
+                className={`h-3.5 w-3.5 ${isRunning ? "animate-spin" : "fill-white"}`}
+              />
+              <span>{isRunning ? "Executing..." : "Run Code"}</span>
               <kbd className="hidden sm:inline-block ml-1 text-[10px] bg-indigo-800/80 px-1.5 py-0.5 rounded text-indigo-200">
                 Ctrl+Enter
               </kbd>
@@ -151,15 +203,17 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           ) : (
             <button
               onClick={() => onRunWithInput(programInput)}
-              disabled={isRunning}
+              disabled={isRunning || disabled}
               className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg font-semibold shadow transition ${
                 isRunning
-                  ? 'bg-emerald-700/60 text-emerald-200 cursor-not-allowed'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30'
+                  ? "bg-emerald-700/60 text-emerald-200 cursor-not-allowed"
+                  : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30"
               }`}
             >
-              <Play className={`h-3.5 w-3.5 ${isRunning ? 'animate-spin' : 'fill-white'}`} />
-              <span>{isRunning ? 'Executing...' : '▶ Run Script'}</span>
+              <Play
+                className={`h-3.5 w-3.5 ${isRunning ? "animate-spin" : "fill-white"}`}
+              />
+              <span>{isRunning ? "Executing..." : "▶ Run Script"}</span>
               <kbd className="hidden sm:inline-block ml-1 text-[10px] bg-emerald-800/80 px-1.5 py-0.5 rounded text-emerald-200">
                 Ctrl+Enter
               </kbd>
@@ -168,12 +222,32 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         </div>
       </div>
 
+      <div className="px-4 py-2 flex gap-3 bg-slate-900 border-b border-slate-800 text-xs">
+        <button
+          className="hub-button"
+          disabled={isRunning || disabled}
+          onClick={onTrace}
+        >
+          Visualize execution
+        </button>
+        {isRunning && (
+          <button className="hub-button text-rose-300" onClick={onStop}>
+            Stop execution
+          </button>
+        )}
+      </div>
       {/* Script Mode Banner */}
       {isScriptMode && (
         <div className="px-4 py-1.5 bg-emerald-950/40 border-b border-emerald-800/40 flex items-center gap-2 text-[11px] text-emerald-300">
           <Terminal className="h-3.5 w-3.5 shrink-0" />
           <span className="font-semibold">Script Mode:</span>
-          <span className="text-emerald-400/80">Input lines below feed to <code className="font-mono bg-emerald-900/40 px-1 rounded">input()</code> calls in order.</span>
+          <span className="text-emerald-400/80">
+            Input lines below feed to{" "}
+            <code className="font-mono bg-emerald-900/40 px-1 rounded">
+              input()
+            </code>{" "}
+            calls in order.
+          </span>
         </div>
       )}
 
@@ -185,12 +259,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           language="python"
           theme="vs-dark"
           value={code}
-          onChange={(val) => onChange(val || '')}
+          onChange={(val) => onChange(val || "")}
           onMount={handleEditorDidMount}
           options={{
+            readOnly: disabled,
             minimap: { enabled: false },
             fontSize: 13,
-            lineNumbers: 'on',
+            lineNumbers: "on",
             scrollBeyondLastLine: false,
             automaticLayout: true,
             tabSize: 4,
@@ -206,7 +281,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       {isScriptMode && (
         <div className="border-t border-slate-800 bg-slate-900/80 px-4 py-3 flex flex-col gap-1.5">
           <label className="text-[11px] font-semibold text-slate-400 font-mono">
-            Program Input <span className="text-slate-500 font-normal">(one line per <code className="bg-slate-800 px-1 rounded">input()</code> call)</span>
+            Program Input{" "}
+            <span className="text-slate-500 font-normal">
+              (one line per{" "}
+              <code className="bg-slate-800 px-1 rounded">input()</code> call)
+            </span>
           </label>
           <textarea
             value={programInput}

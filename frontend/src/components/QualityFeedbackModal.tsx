@@ -1,6 +1,6 @@
-import React from 'react';
-import { CodeQualityResponse } from '../types';
-import { X, CheckCircle2, HelpCircle, Sparkles, Award } from 'lucide-react';
+import React from "react";
+import { CodeQualityResponse } from "../types";
+import { X, CheckCircle2, HelpCircle, Sparkles, Award } from "lucide-react";
 
 interface QualityFeedbackModalProps {
   isOpen: boolean;
@@ -39,21 +39,40 @@ export const QualityFeedbackModal: React.FC<QualityFeedbackModalProps> = ({
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center text-slate-400 space-y-2">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div>
-              <p className="font-mono">Reviewing readability, nesting, and Python conventions...</p>
+              <p className="font-mono">
+                Reviewing readability, nesting, and Python conventions...
+              </p>
             </div>
           ) : data ? (
             <div className="space-y-4">
               {/* Score card */}
               <div className="p-4 rounded-xl bg-slate-850 border border-slate-800 flex items-center justify-between">
                 <div>
-                  <div className="text-xs text-slate-400 font-medium">Readability & Style Score</div>
-                  <div className="text-2xl font-bold text-white mt-0.5">{data.score} / 100</div>
+                  <div className="text-xs text-slate-400 font-medium">
+                    Readability & Style Score
+                  </div>
+                  <div className="text-2xl font-bold text-white mt-0.5">
+                    {data.score} / 100
+                  </div>
                 </div>
                 <div className="h-12 w-12 rounded-full border-4 border-emerald-500 flex items-center justify-center font-bold text-emerald-400 text-sm">
                   {data.score}%
                 </div>
               </div>
 
+              <div className="text-slate-300 space-y-2">
+                <p>Source: {data.source}</p>
+                <p>
+                  {Object.entries(data.rubric || {})
+                    .map(([key, value]) => `${key.replace("_", " ")}: ${value}`)
+                    .join(" · ")}
+                </p>
+                {data.findings?.map((finding, i) => (
+                  <p key={i} className="text-amber-300">
+                    {finding}
+                  </p>
+                ))}
+              </div>
               {/* Readability Assessment */}
               <div className="p-3.5 rounded-xl bg-slate-850 border border-slate-800 space-y-1 text-slate-200">
                 <div className="font-semibold text-slate-300">Overview</div>
@@ -76,19 +95,20 @@ export const QualityFeedbackModal: React.FC<QualityFeedbackModalProps> = ({
               )}
 
               {/* Socratic Improvement Questions */}
-              {data.improvement_questions && data.improvement_questions.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-indigo-950/30 border border-indigo-800/40 space-y-2">
-                  <div className="font-semibold text-indigo-300 flex items-center gap-1.5">
-                    <HelpCircle className="h-3.5 w-3.5 text-indigo-400" />
-                    <span>Questions to Consider for Improvement</span>
+              {data.improvement_questions &&
+                data.improvement_questions.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-indigo-950/30 border border-indigo-800/40 space-y-2">
+                    <div className="font-semibold text-indigo-300 flex items-center gap-1.5">
+                      <HelpCircle className="h-3.5 w-3.5 text-indigo-400" />
+                      <span>Questions to Consider for Improvement</span>
+                    </div>
+                    <ul className="space-y-1.5 pl-4 list-disc text-indigo-200">
+                      {data.improvement_questions.map((q, idx) => (
+                        <li key={idx}>{q}</li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="space-y-1.5 pl-4 list-disc text-indigo-200">
-                    {data.improvement_questions.map((q, idx) => (
-                      <li key={idx}>{q}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+                )}
 
               {/* Pythonic Tips */}
               {data.pythonic_tips && data.pythonic_tips.length > 0 && (

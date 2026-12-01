@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field
-from typing import List, Optional, Any, Dict
+from pydantic import BaseModel, Field, model_validator, ConfigDict
+from typing import List, Optional, Any, Dict, Literal
 from datetime import datetime
 
 class TestCaseItem(BaseModel):
@@ -23,11 +23,10 @@ class ProblemSummary(ProblemBase):
     is_solved: bool = False
     attempt_count: int = 0
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ProblemDetail(ProblemBase):
-    description: str
+    description: str = Field(min_length=1, max_length=12000)
     starter_code: str
     function_name: str
     test_cases: List[TestCaseItem]
@@ -35,18 +34,17 @@ class ProblemDetail(ProblemBase):
     hints: Optional[List[str]] = None
     is_solved: bool = False
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class CustomProblemGenerateRequest(BaseModel):
-    description: str
+    description: str = Field(min_length=1, max_length=12000)
 
 class CustomProblemSaveRequest(BaseModel):
     id: Optional[str] = None
     title: str
     difficulty: str = "Beginner"
     category: str = "Custom"
-    description: str
+    description: str = Field(min_length=1, max_length=12000)
     learning_objective: str
     starter_code: str
     function_name: str
@@ -78,9 +76,9 @@ class ExecutionResultPayload(BaseModel):
 
 class HintRequest(BaseModel):
     problem_id: str
-    code: str
+    code: str = Field(max_length=50000)
     execution_result: Optional[ExecutionResultPayload] = None
-    current_hint_level: int = 1
+    current_hint_level: int = Field(default=1, ge=1, le=3)
     previous_hints: List[str] = []
     attempt_number: int = 1
 
@@ -96,7 +94,7 @@ class HintResponse(BaseModel):
 
 class ExplainErrorRequest(BaseModel):
     problem_id: str
-    code: str
+    code: str = Field(max_length=50000)
     error_type: str
     error_message: str
     error_line: Optional[int] = None
@@ -111,7 +109,7 @@ class ExplainErrorResponse(BaseModel):
 
 class ExplainConceptRequest(BaseModel):
     problem_id: str
-    code: str
+    code: str = Field(max_length=50000)
     selected_text: str
     concept_name: Optional[str] = None
 
@@ -124,10 +122,13 @@ class ExplainConceptResponse(BaseModel):
 
 class CodeQualityRequest(BaseModel):
     problem_id: str
-    code: str
+    code: str = Field(max_length=50000)
 
 class CodeQualityResponse(BaseModel):
-    score: int # 0 - 100
+    score: int = Field(ge=0, le=100)
+    source: str = "AST analysis"
+    rubric: Dict[str, int] = Field(default_factory=dict)
+    findings: List[str] = Field(default_factory=list)
     readability_feedback: str
     strengths: List[str]
     improvement_questions: List[str]
@@ -135,7 +136,7 @@ class CodeQualityResponse(BaseModel):
 
 class EdgeCaseRequest(BaseModel):
     problem_id: str
-    code: str
+    code: str = Field(max_length=50000)
 
 class EdgeCaseItem(BaseModel):
     name: str
@@ -151,16 +152,22 @@ class EdgeCaseResponse(BaseModel):
 
 class RecordAttemptRequest(BaseModel):
     problem_id: str
-    code: str
-    status: str
+    code: str = Field(max_length=50000)
+    status: Literal["passed", "wrong_answer", "runtime_error", "syntax_error", "timeout"]
     error_type: Optional[str] = None
     error_message: Optional[str] = None
     error_line: Optional[int] = None
-    bug_category: Optional[str] = None
-    passed_tests: int = 0
-    total_tests: int = 0
-    execution_time_ms: float = 0.0
-    hints_used: int = 0
+    bug_category: Optional[str] = Field(default=None, max_length=50)
+    passed_tests: int = Field(default=0, ge=0)
+    total_tests: int = Field(default=0, ge=0)
+    execution_time_ms: float = Field(default=0, ge=0, allow_inf_nan=False)
+    hints_used: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def valid_counts(self):
+        if self.passed_tests > self.total_tests:
+            raise ValueError("Passed tests cannot exceed total tests")
+        return self
 
 class DifficultyStat(BaseModel):
     category: str

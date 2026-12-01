@@ -7,30 +7,11 @@ from .config import settings
 from .database import engine, Base, SessionLocal
 from .models import Problem
 from .problems_data import PREDEFINED_PROBLEMS
-from .routes import problems, tutor, progress
+from .routes import problems, tutor, progress, learning, classrooms
+from . import auth
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("main")
-
-def migrate_database():
-    """Ensure newly added columns exist in sqlite tables."""
-    import sqlite3
-    db_path = settings.DATABASE_URL.replace("sqlite:///", "").replace("./", "")
-    if not os.path.exists(db_path):
-        db_path = "coding_tutor.db"
-    try:
-        conn = sqlite3.connect(db_path)
-        cur = conn.cursor()
-        cur.execute("PRAGMA table_info(problems)")
-        cols = [r[1] for r in cur.fetchall()]
-        if "is_preset" not in cols:
-            cur.execute("ALTER TABLE problems ADD COLUMN is_preset BOOLEAN DEFAULT 1")
-        if "hints" not in cols:
-            cur.execute("ALTER TABLE problems ADD COLUMN hints TEXT")
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        logger.warning(f"Database migration notice: {e}")
 
 def seed_database():
     """Seeds predefined problems if the database is fresh or updates missing fields."""
@@ -75,7 +56,8 @@ def seed_database():
 async def lifespan(app: FastAPI):
     # Startup: create tables, migrate, and seed problems
     Base.metadata.create_all(bind=engine)
-    migrate_database()
+    from .migrations import migrate
+    migrate(engine)
     seed_database()
     yield
     # Shutdown
@@ -90,7 +72,7 @@ app = FastAPI(
 # Enable CORS for local dev servers
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], # In development allow all
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -101,6 +83,9 @@ from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
 # Include routers
+app.include_router(auth.router)
+app.include_router(learning.router)
+app.include_router(classrooms.router)
 app.include_router(problems.router)
 app.include_router(tutor.router)
 app.include_router(progress.router)

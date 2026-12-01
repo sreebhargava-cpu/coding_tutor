@@ -32,3 +32,9 @@ Thumbs.db
 
 # Local application database
 coding_tutor.db
+
+frontend/public/python/
+frontend/test-results/
+frontend/playwright-report/
+work_*.py
+.pytest_cache/

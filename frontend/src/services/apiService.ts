@@ -8,18 +8,39 @@ import {
   EdgeCaseResponse,
   ProgressSummary,
   ExecutionResult,
-} from '../types';
+} from "../types";
 
-const API_BASE = '/api';
+const API_BASE = "/api";
+async function authenticatedFetch(input: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  const token = localStorage.getItem("tutorToken");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(input, { ...init, headers });
+  if (res.status === 401) window.dispatchEvent(new Event("session-expired"));
+  if (!res.ok) {
+    const data = await res
+      .clone()
+      .json()
+      .catch(() => ({}));
+    throw new Error(
+      typeof data.detail === "string"
+        ? data.detail
+        : "Request failed. Try again.",
+    );
+  }
+  return res;
+}
 
 export async function fetchProblems(): Promise<ProblemSummary[]> {
-  const res = await fetch(`${API_BASE}/problems`);
-  if (!res.ok) throw new Error('Failed to fetch problems');
+  const res = await authenticatedFetch(`${API_BASE}/problems`);
+  if (!res.ok) throw new Error("Failed to fetch problems");
   return res.json();
 }
 
-export async function fetchProblemDetail(problemId: string): Promise<ProblemDetail> {
-  const res = await fetch(`${API_BASE}/problems/${problemId}`);
+export async function fetchProblemDetail(
+  problemId: string,
+): Promise<ProblemDetail> {
+  const res = await authenticatedFetch(`${API_BASE}/problems/${problemId}`);
   if (!res.ok) throw new Error(`Failed to fetch problem ${problemId}`);
   return res.json();
 }
@@ -30,11 +51,11 @@ export async function requestSocraticHint(
   executionResult: ExecutionResult | null,
   currentHintLevel: number,
   previousHints: string[],
-  attemptNumber: number
+  attemptNumber: number,
 ): Promise<HintResponse> {
-  const res = await fetch(`${API_BASE}/tutor/hint`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await authenticatedFetch(`${API_BASE}/tutor/hint`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       problem_id: problemId,
       code,
@@ -44,7 +65,7 @@ export async function requestSocraticHint(
       attempt_number: attemptNumber,
     }),
   });
-  if (!res.ok) throw new Error('Failed to request hint');
+  if (!res.ok) throw new Error("Failed to request hint");
   return res.json();
 }
 
@@ -53,11 +74,11 @@ export async function requestExplainError(
   code: string,
   errorType: string,
   errorMessage: string,
-  errorLine?: number
+  errorLine?: number,
 ): Promise<ExplainErrorResponse> {
-  const res = await fetch(`${API_BASE}/tutor/explain-error`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await authenticatedFetch(`${API_BASE}/tutor/explain-error`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       problem_id: problemId,
       code,
@@ -66,7 +87,7 @@ export async function requestExplainError(
       error_line: errorLine,
     }),
   });
-  if (!res.ok) throw new Error('Failed to explain error');
+  if (!res.ok) throw new Error("Failed to explain error");
   return res.json();
 }
 
@@ -74,11 +95,11 @@ export async function requestExplainConcept(
   problemId: string,
   code: string,
   selectedText: string,
-  conceptName?: string
+  conceptName?: string,
 ): Promise<ExplainConceptResponse> {
-  const res = await fetch(`${API_BASE}/tutor/explain-concept`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await authenticatedFetch(`${API_BASE}/tutor/explain-concept`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       problem_id: problemId,
       code,
@@ -86,39 +107,39 @@ export async function requestExplainConcept(
       concept_name: conceptName || selectedText,
     }),
   });
-  if (!res.ok) throw new Error('Failed to explain concept');
+  if (!res.ok) throw new Error("Failed to explain concept");
   return res.json();
 }
 
 export async function requestCodeQuality(
   problemId: string,
-  code: string
+  code: string,
 ): Promise<CodeQualityResponse> {
-  const res = await fetch(`${API_BASE}/tutor/code-quality`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await authenticatedFetch(`${API_BASE}/tutor/code-quality`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       problem_id: problemId,
       code,
     }),
   });
-  if (!res.ok) throw new Error('Failed to analyze code quality');
+  if (!res.ok) throw new Error("Failed to analyze code quality");
   return res.json();
 }
 
 export async function requestEdgeCases(
   problemId: string,
-  code: string
+  code: string,
 ): Promise<EdgeCaseResponse> {
-  const res = await fetch(`${API_BASE}/tutor/edge-cases`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await authenticatedFetch(`${API_BASE}/tutor/edge-cases`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       problem_id: problemId,
       code,
     }),
   });
-  if (!res.ok) throw new Error('Failed to generate edge cases');
+  if (!res.ok) throw new Error("Failed to generate edge cases");
   return res.json();
 }
 
@@ -127,11 +148,11 @@ export async function recordAttempt(
   code: string,
   result: ExecutionResult,
   bugCategory?: string,
-  hintsUsed: number = 0
+  hintsUsed: number = 0,
 ): Promise<{ status: string; attempt_id: number; is_solved: boolean }> {
-  const res = await fetch(`${API_BASE}/progress/attempt`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await authenticatedFetch(`${API_BASE}/progress/attempt`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       problem_id: problemId,
       code,
@@ -146,28 +167,27 @@ export async function recordAttempt(
       hints_used: hintsUsed,
     }),
   });
-  if (!res.ok) throw new Error('Failed to record attempt');
+  if (!res.ok) throw new Error("Failed to record attempt");
   return res.json();
 }
 
 export async function fetchProgressSummary(): Promise<ProgressSummary> {
-  const res = await fetch(`${API_BASE}/progress/summary`);
-  if (!res.ok) throw new Error('Failed to fetch progress summary');
+  const res = await authenticatedFetch(`${API_BASE}/progress/summary`);
+  if (!res.ok) throw new Error("Failed to fetch progress summary");
   return res.json();
 }
 
 export async function resetProgress(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/progress/reset`, {
-    method: 'POST',
+  const res = await authenticatedFetch(`${API_BASE}/progress/reset`, {
+    method: "POST",
   });
-  if (!res.ok) throw new Error('Failed to reset progress');
+  if (!res.ok) throw new Error("Failed to reset progress");
   return res.json();
 }
 
-
 export async function fetchApiStatus(): Promise<{ gemini_available: boolean }> {
   try {
-    const res = await fetch('/api/status');
+    const res = await authenticatedFetch("/api/status");
     if (!res.ok) return { gemini_available: false };
     return res.json();
   } catch {
@@ -176,35 +196,43 @@ export async function fetchApiStatus(): Promise<{ gemini_available: boolean }> {
 }
 
 export async function generateCustomProblem(description: string): Promise<any> {
-  const res = await fetch(`${API_BASE}/problems/custom/generate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await authenticatedFetch(`${API_BASE}/problems/custom/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ description }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Failed to generate custom problem');
+    throw new Error(err.detail || "Failed to generate custom problem");
   }
   return res.json();
 }
 
-export async function saveCustomProblem(problem: any): Promise<{ status: string; id: string; title: string }> {
-  const res = await fetch(`${API_BASE}/problems/custom/save`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+export async function saveCustomProblem(
+  problem: any,
+): Promise<{ status: string; id: string; title: string }> {
+  const res = await authenticatedFetch(`${API_BASE}/problems/custom/save`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(problem),
   });
-  if (!res.ok) throw new Error('Failed to save custom problem');
+  if (!res.ok) throw new Error("Failed to save custom problem");
   return res.json();
 }
 
-export async function deleteCustomProblem(problemId: string): Promise<{ status: string; message: string; deleted_attempts_count: number }> {
-  const res = await fetch(`${API_BASE}/problems/${problemId}`, {
-    method: 'DELETE',
+export async function deleteCustomProblem(
+  problemId: string,
+): Promise<{
+  status: string;
+  message: string;
+  deleted_attempts_count: number;
+}> {
+  const res = await authenticatedFetch(`${API_BASE}/problems/${problemId}`, {
+    method: "DELETE",
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Failed to delete problem');
+    throw new Error(err.detail || "Failed to delete problem");
   }
   return res.json();
 }

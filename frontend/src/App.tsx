@@ -1,50 +1,135 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { 
-  ProblemSummary, 
-  ProblemDetail, 
-  ExecutionResult, 
+import React, { useEffect, useState, useCallback, useRef } from "react";
+import {
+  ProblemSummary,
+  ProblemDetail,
+  ExecutionResult,
   HintResponse,
   ExplainConceptResponse,
   CodeQualityResponse,
   EdgeCaseResponse,
-  ExplainErrorResponse
-} from './types';
-import { 
-  fetchProblems, 
-  fetchProblemDetail, 
-  requestSocraticHint, 
+  ExplainErrorResponse,
+} from "./types";
+import {
+  fetchProblems,
+  fetchProblemDetail,
+  requestSocraticHint,
   requestExplainError,
   requestExplainConcept,
   requestCodeQuality,
   requestEdgeCases,
   recordAttempt,
-  fetchProgressSummary
-} from './services/apiService';
-import { getPyodide, executeAndTestCode, runWithInput, ScriptExecutionResult } from './services/pyodideService';
-import { Navbar } from './components/Navbar';
-import { ProblemDescription } from './components/ProblemDescription';
-import { CodeEditor } from './components/CodeEditor';
-import { ConsoleOutput } from './components/ConsoleOutput';
-import { TutorPanel } from './components/TutorPanel';
-import { ConceptModal } from './components/ConceptModal';
-import { QualityFeedbackModal } from './components/QualityFeedbackModal';
-import { EdgeCaseModal } from './components/EdgeCaseModal';
-import { ExplainErrorModal } from './components/ExplainErrorModal';
-import { Dashboard } from './components/Dashboard';
-import { HomePage } from './components/HomePage';
+  fetchProgressSummary,
+} from "./services/apiService";
+import {
+  stopExecution,
+  getPyodide,
+  executeAndTestCode,
+  runWithInput,
+  ScriptExecutionResult,
+} from "./services/pyodideService";
+import { Navbar } from "./components/Navbar";
+import { ProblemDescription } from "./components/ProblemDescription";
+import { CodeEditor } from "./components/CodeEditor";
+import { ConsoleOutput } from "./components/ConsoleOutput";
+import { TutorPanel } from "./components/TutorPanel";
+import { ConceptModal } from "./components/ConceptModal";
+import { QualityFeedbackModal } from "./components/QualityFeedbackModal";
+import { EdgeCaseModal } from "./components/EdgeCaseModal";
+import { ExplainErrorModal } from "./components/ExplainErrorModal";
+import { Dashboard } from "./components/Dashboard";
+import { HomePage } from "./components/HomePage";
+
+import { api, Account, AuthScreen } from "./services/auth";
+import { LearningHub } from "./components/LearningHub";
+import { TracePanel } from "./components/TracePanel";
+import { PredictionPanel } from "./components/PredictionPanel";
 
 export function App() {
+  const [account, setAccount] = useState<Account | null>(null);
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    let active = true;
+    const expire = () => {
+      stopExecution();
+      localStorage.removeItem("tutorToken");
+      setAccount(null);
+    };
+    window.addEventListener("session-expired", expire);
+    if (localStorage.getItem("tutorToken"))
+      api<Account>("/auth/me")
+        .then((a) => {
+          if (active) setAccount(a);
+        })
+        .catch(expire)
+        .finally(() => {
+          if (active) setChecking(false);
+        });
+    else setChecking(false);
+    return () => {
+      active = false;
+      window.removeEventListener("session-expired", expire);
+    };
+  }, []);
+  if (checking)
+    return (
+      <div className="p-8 text-slate-200 bg-slate-950 min-h-screen">
+        Loading account...
+      </div>
+    );
+  if (!account) return <AuthScreen onLogin={setAccount} />;
+  return (
+    <TutorApp
+      key={account.id}
+      account={account}
+      onLogout={async () => {
+        try {
+          await api("/auth/logout", { method: "POST" });
+        } catch {
+          /* Discard local credentials even if the network is unavailable. */
+        } finally {
+          stopExecution();
+          localStorage.removeItem("tutorToken");
+          setAccount(null);
+        }
+      }}
+    />
+  );
+}
+function TutorApp({
+  account,
+  onLogout,
+}: {
+  account: Account;
+  onLogout: () => void;
+}) {
+  const storageKey = (key: string) => `tutor_${account.id}_${key}`;
+  const [notice, setNotice] = useState("");
+  const [traceOpen, setTraceOpen] = useState(false);
+  const running = useRef(false);
+  const runGeneration = useRef(0);
+  useEffect(
+    () => () => {
+      stopExecution();
+    },
+    [],
+  );
   const [problems, setProblems] = useState<ProblemSummary[]>([]);
 
-  const savedLastId = localStorage.getItem('lastProblemId') || '';
+  const savedLastId = localStorage.getItem(storageKey("lastProblemId")) || "";
   const [currentProblemId, setCurrentProblemId] = useState<string>(savedLastId);
-  const [currentProblem, setCurrentProblem] = useState<ProblemDetail | null>(null);
+  const selectedProblem = useRef(currentProblemId);
+  selectedProblem.current = currentProblemId;
+  const [currentProblem, setCurrentProblem] = useState<ProblemDetail | null>(
+    null,
+  );
   const [loadingProblem, setLoadingProblem] = useState<boolean>(true);
 
-  const [studentCode, setStudentCode] = useState<string>('');
-  const [executionResult, setExecutionResult] = useState<ExecutionResult | null>(null);
-  const [scriptResult, setScriptResult] = useState<ScriptExecutionResult | null>(null);
-  const [activeRunMode, setActiveRunMode] = useState<'test' | 'script'>('test');
+  const [studentCode, setStudentCode] = useState<string>("");
+  const [executionResult, setExecutionResult] =
+    useState<ExecutionResult | null>(null);
+  const [scriptResult, setScriptResult] =
+    useState<ScriptExecutionResult | null>(null);
+  const [activeRunMode, setActiveRunMode] = useState<"test" | "script">("test");
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [isPyodideReady, setIsPyodideReady] = useState<boolean>(false);
 
@@ -57,20 +142,28 @@ export function App() {
   const [recurringWeaknesses, setRecurringWeaknesses] = useState<string[]>([]);
 
   // Navigation View
-  const [activeView, setActiveView] = useState<'home' | 'workspace' | 'dashboard'>('home');
+  const [activeView, setActiveView] = useState<
+    "home" | "workspace" | "dashboard" | "learning"
+  >("home");
 
   // Modals state
   const [conceptModalOpen, setConceptModalOpen] = useState<boolean>(false);
-  const [conceptData, setConceptData] = useState<ExplainConceptResponse | null>(null);
+  const [conceptData, setConceptData] = useState<ExplainConceptResponse | null>(
+    null,
+  );
   const [conceptLoading, setConceptLoading] = useState<boolean>(false);
-  const [selectedConceptText, setSelectedConceptText] = useState<string>('');
+  const [selectedConceptText, setSelectedConceptText] = useState<string>("");
 
   const [qualityModalOpen, setQualityModalOpen] = useState<boolean>(false);
-  const [qualityData, setQualityData] = useState<CodeQualityResponse | null>(null);
+  const [qualityData, setQualityData] = useState<CodeQualityResponse | null>(
+    null,
+  );
   const [qualityLoading, setQualityLoading] = useState<boolean>(false);
 
   const [edgeCaseModalOpen, setEdgeCaseModalOpen] = useState<boolean>(false);
-  const [edgeCaseData, setEdgeCaseData] = useState<EdgeCaseResponse | null>(null);
+  const [edgeCaseData, setEdgeCaseData] = useState<EdgeCaseResponse | null>(
+    null,
+  );
   const [edgeCaseLoading, setEdgeCaseLoading] = useState<boolean>(false);
 
   const [errorModalOpen, setErrorModalOpen] = useState<boolean>(false);
@@ -79,30 +172,54 @@ export function App() {
 
   // Preload Pyodide
   useEffect(() => {
+    let active = true;
     getPyodide()
-      .then(() => setIsPyodideReady(true))
-      .catch((err) => console.error('Failed to preload Pyodide', err));
+      .then(() => {
+        if (active) setIsPyodideReady(true);
+      })
+      .catch((err) => {
+        if (active) setNotice("Failed to load Python: " + String(err));
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Helper: select a problem and persist to localStorage
-  const handleSelectProblem = useCallback((id: string) => {
-    setCurrentProblemId(id);
-    localStorage.setItem('lastProblemId', id);
-  }, []);
+  const handleSelectProblem = useCallback(
+    (id: string) => {
+      if (running.current || traceOpen) {
+        stopExecution();
+        runGeneration.current++;
+        running.current = false;
+        setIsRunning(false);
+        setTraceOpen(false);
+      }
+      selectedProblem.current = id;
+      setCurrentProblemId(id);
+      setHint(null);
+      setConceptData(null);
+      setQualityData(null);
+      setErrorData(null);
+      setEdgeCaseData(null);
+      setConceptModalOpen(false);
+      setQualityModalOpen(false);
+      setErrorModalOpen(false);
+      setEdgeCaseModalOpen(false);
+      localStorage.setItem(storageKey("lastProblemId"), id);
+    },
+    [traceOpen],
+  );
 
   // Fetch problem list on start
   const loadProblemList = useCallback(async () => {
     try {
       const list = await fetchProblems();
       setProblems(list);
-      const savedId = localStorage.getItem('lastProblemId');
-      if (list.length > 0 && !currentProblemId && !savedId) {
+      if (list.length && !list.some((p) => p.id === currentProblemId))
         handleSelectProblem(list[0].id);
-      } else if (savedId && !currentProblemId) {
-        setCurrentProblemId(savedId);
-      }
     } catch (err) {
-      console.error('Failed to load problem list', err);
+      setNotice("Failed to load problem list: " + String(err));
     }
   }, [currentProblemId, handleSelectProblem]);
 
@@ -122,8 +239,10 @@ export function App() {
         setCurrentProblem(detail);
 
         // Restore saved code or use starter code
-        const savedCode = localStorage.getItem(`lastCode_${currentProblemId}`);
-        if (savedCode && savedCode !== detail.starter_code) {
+        const savedCode = localStorage.getItem(
+          storageKey(`lastCode_${currentProblemId}`),
+        );
+        if (savedCode !== null) {
           setStudentCode(savedCode);
         } else {
           setStudentCode(detail.starter_code);
@@ -135,7 +254,9 @@ export function App() {
         setPreviousHints([]);
         setHintsUsedCount(0);
       })
-      .catch((err) => console.error('Failed to load problem detail', err))
+      .catch((err) =>
+        setNotice("Failed to load problem detail: " + String(err)),
+      )
       .finally(() => {
         if (isMounted) setLoadingProblem(false);
       });
@@ -145,90 +266,127 @@ export function App() {
     };
   }, [currentProblemId]);
 
-  // Autosave student code (debounced 1s)
-  useEffect(() => {
-    if (!currentProblemId || !studentCode) return;
-    const t = setTimeout(() => {
-      localStorage.setItem(`lastCode_${currentProblemId}`, studentCode);
-    }, 1000);
-    return () => clearTimeout(t);
-  }, [studentCode, currentProblemId]);
+  const updateCode = (value: string) => {
+    setStudentCode(value);
+    if (currentProblem?.id === currentProblemId) {
+      try {
+        localStorage.setItem(storageKey(`lastCode_${currentProblemId}`), value);
+      } catch {
+        setNotice(
+          "Code could not be saved locally. Your browser storage may be full.",
+        );
+      }
+    }
+  };
 
   // Refresh weakness tracking on mount
   useEffect(() => {
     fetchProgressSummary()
       .then((summary) => setRecurringWeaknesses(summary.recurring_weaknesses))
-      .catch((err) => console.error('Failed to fetch summary', err));
+      .catch((err) => setNotice("Failed to fetch summary: " + String(err)));
   }, []);
-
 
   // Run Script with custom input
   const handleRunWithInput = async (userInput: string) => {
+    if (loadingProblem || running.current || traceOpen) return;
+    running.current = true;
+    const generation = ++runGeneration.current;
+    setNotice("");
     setIsRunning(true);
-    setActiveRunMode('script');
+    setActiveRunMode("script");
 
     try {
       const res = await runWithInput(studentCode, userInput);
+      if (generation !== runGeneration.current) return;
       setScriptResult(res);
       setExecutionResult({
-        status: res.status === 'success' ? 'passed' : res.status as any,
+        status: res.status === "success" ? "passed" : (res.status as any),
         error_type: res.error_type,
         error_message: res.error_message,
         error_line: res.error_line,
         stdout: res.stdout,
         stderr: res.stderr,
-        passed_tests: res.status === 'success' ? 1 : 0,
+        passed_tests: res.status === "success" ? 1 : 0,
         total_tests: 1,
         test_results: [],
         execution_time_ms: res.execution_time_ms,
       });
     } catch (err) {
-      console.error('Script execution failed', err);
+      setNotice("Script execution failed: " + String(err));
     } finally {
-      setIsRunning(false);
+      if (generation === runGeneration.current) {
+        running.current = false;
+        setIsRunning(false);
+      }
     }
   };
 
   // Run Code with Pyodide
   const handleRunCode = async () => {
-    if (!currentProblem) return;
+    if (!currentProblem || loadingProblem || running.current || traceOpen)
+      return;
+    running.current = true;
+    const generation = ++runGeneration.current;
+    setNotice("");
     setIsRunning(true);
+    setActiveRunMode("test");
 
     try {
       const res = await executeAndTestCode(
         studentCode,
         currentProblem.function_name,
-        currentProblem.test_cases
+        currentProblem.test_cases,
       );
+      if (generation !== runGeneration.current) return;
       setExecutionResult(res);
+      if (res.error_type === "Cancelled") return;
 
       // Record Attempt to Database
-      const bugCategory = hint?.bug_category || (res.error_type ? 'runtime_error' : (res.status === 'wrong_answer' ? 'logical_error' : undefined));
+      const categories: Record<string, string> = {
+        IndexError: "indexing",
+        KeyError: "data_structures",
+        TypeError: "type_error",
+        SyntaxError: "syntax_error",
+        NameError: "variable_error",
+        ZeroDivisionError: "edge_case",
+      };
+      const bugCategory =
+        categories[res.error_type || ""] ||
+        (hint?.bug_category !== "preset_curated"
+          ? hint?.bug_category
+          : undefined) ||
+        (res.status === "timeout" ? "loops" : "logical_error");
       await recordAttempt(
         currentProblem.id,
         studentCode,
         res,
         bugCategory,
-        hintsUsedCount
+        hintsUsedCount,
       );
 
       // Refresh problem list to show solved checkmark
-      if (res.status === 'passed') {
+      if (res.status === "passed") {
         loadProblemList();
       }
 
       // Refresh weakness indicators
-      fetchProgressSummary().then((s) => setRecurringWeaknesses(s.recurring_weaknesses));
+      fetchProgressSummary()
+        .then((s) => setRecurringWeaknesses(s.recurring_weaknesses))
+        .catch((e) => setNotice(e.message));
     } catch (err) {
-      console.error('Execution failed', err);
+      setNotice("Execution failed: " + String(err));
     } finally {
-      setIsRunning(false);
+      if (generation === runGeneration.current) {
+        running.current = false;
+        setIsRunning(false);
+      }
     }
   };
 
   // Socratic Hint Progression
   const handleRequestHint = async (nextLevel: boolean = false) => {
-    if (!currentProblem) return;
+    if (!currentProblem || loadingProblem) return;
+    const problemId = currentProblem.id;
 
     const targetLevel = nextLevel ? Math.min(3, hintLevel + 1) : hintLevel;
     setLoadingHint(true);
@@ -240,15 +398,16 @@ export function App() {
         executionResult,
         targetLevel,
         previousHints,
-        1
+        1,
       );
 
+      if (selectedProblem.current !== problemId) return;
       setHint(hintRes);
       setHintLevel(targetLevel);
       setPreviousHints((prev) => [...prev, hintRes.socratic_question]);
       setHintsUsedCount((prev) => prev + 1);
     } catch (err) {
-      console.error('Failed to request hint', err);
+      setNotice("Failed to request hint: " + String(err));
     } finally {
       setLoadingHint(false);
     }
@@ -256,7 +415,9 @@ export function App() {
 
   // Explain Error Action
   const handleAskExplainError = async () => {
-    if (!currentProblem || !executionResult?.error_type) return;
+    if (!currentProblem || loadingProblem || !executionResult?.error_type)
+      return;
+    const problemId = currentProblem.id;
     setErrorLoading(true);
     setErrorModalOpen(true);
 
@@ -265,12 +426,13 @@ export function App() {
         currentProblem.id,
         studentCode,
         executionResult.error_type,
-        executionResult.error_message || '',
-        executionResult.error_line
+        executionResult.error_message || "",
+        executionResult.error_line,
       );
+      if (selectedProblem.current !== problemId) return;
       setErrorData(exp);
     } catch (err) {
-      console.error('Failed to explain error', err);
+      setNotice("Failed to explain error: " + String(err));
     } finally {
       setErrorLoading(false);
     }
@@ -284,18 +446,20 @@ export function App() {
   };
 
   const handleSearchConcept = async (conceptName: string) => {
-    if (!currentProblem) return;
+    if (!currentProblem || loadingProblem) return;
+    const problemId = currentProblem.id;
     setConceptLoading(true);
     try {
       const data = await requestExplainConcept(
         currentProblem.id,
         studentCode,
         conceptName,
-        conceptName
+        conceptName,
       );
+      if (selectedProblem.current !== problemId) return;
       setConceptData(data);
     } catch (err) {
-      console.error('Failed to explain concept', err);
+      setNotice("Failed to explain concept: " + String(err));
     } finally {
       setConceptLoading(false);
     }
@@ -303,14 +467,16 @@ export function App() {
 
   // Code Quality Coach Action
   const handleOpenQualityModal = async () => {
-    if (!currentProblem) return;
+    if (!currentProblem || loadingProblem) return;
+    const problemId = currentProblem.id;
     setQualityModalOpen(true);
     setQualityLoading(true);
     try {
       const q = await requestCodeQuality(currentProblem.id, studentCode);
+      if (selectedProblem.current !== problemId) return;
       setQualityData(q);
     } catch (err) {
-      console.error('Failed to get quality feedback', err);
+      setNotice("Failed to get quality feedback: " + String(err));
     } finally {
       setQualityLoading(false);
     }
@@ -318,28 +484,33 @@ export function App() {
 
   // Edge-Case Coach Action
   const handleOpenEdgeCaseModal = async () => {
-    if (!currentProblem) return;
+    if (!currentProblem || loadingProblem) return;
+    const problemId = currentProblem.id;
     setEdgeCaseModalOpen(true);
     setEdgeCaseLoading(true);
     try {
       const ec = await requestEdgeCases(currentProblem.id, studentCode);
+      if (selectedProblem.current !== problemId) return;
       setEdgeCaseData(ec);
     } catch (err) {
-      console.error('Failed to get edge cases', err);
+      setNotice("Failed to get edge cases: " + String(err));
     } finally {
       setEdgeCaseLoading(false);
     }
   };
 
   const handleResetCode = () => {
-    if (currentProblem && window.confirm('Reset editor to original starter code?')) {
-      setStudentCode(currentProblem.starter_code);
+    if (
+      currentProblem &&
+      window.confirm("Reset editor to original starter code?")
+    ) {
+      updateCode(currentProblem.starter_code);
       setExecutionResult(null);
     }
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-950 overflow-hidden font-sans select-none">
+    <div className="h-screen w-screen flex flex-col bg-slate-950 overflow-hidden font-sans">
       {/* Top Navbar */}
       <Navbar
         problems={problems}
@@ -350,30 +521,76 @@ export function App() {
         isPyodideReady={isPyodideReady}
       />
 
+      <div className="flex justify-between items-center px-4 py-2 bg-slate-900 border-b border-slate-800 text-slate-200 text-xs gap-3 flex-wrap">
+        <span>
+          {account.display_name} · {account.role}
+        </span>
+        <div className="flex gap-3">
+          <button
+            className="hub-button"
+            onClick={() => setActiveView("learning")}
+          >
+            Learning studio
+          </button>
+          <button className="hub-button" onClick={onLogout}>
+            Sign out
+          </button>
+        </div>
+      </div>
+      {notice && (
+        <div
+          role="alert"
+          className="bg-rose-950 text-rose-200 p-3 text-sm flex justify-between"
+        >
+          {notice}
+          <button onClick={() => setNotice("")}>Dismiss</button>
+        </div>
+      )}
       {/* Main View Area */}
       <main className="flex-1 overflow-hidden relative">
-        {activeView === 'home' ? (
+        {activeView === "learning" ? (
+          <LearningHub
+            account={account}
+            problems={problems}
+            onPractice={(id) => {
+              handleSelectProblem(id);
+              setActiveView("workspace");
+            }}
+          />
+        ) : activeView === "home" ? (
           <HomePage
             problems={problems}
-            onStartProblem={(id) => { handleSelectProblem(id); setActiveView('workspace'); }}
-            onGoToAnalytics={() => setActiveView('dashboard')}
+            onStartProblem={(id) => {
+              handleSelectProblem(id);
+              setActiveView("workspace");
+            }}
+            onGoToAnalytics={() => setActiveView("dashboard")}
             onRefreshProblems={loadProblemList}
-            lastProblemId={localStorage.getItem('lastProblemId')}
+            lastProblemId={localStorage.getItem(storageKey("lastProblemId"))}
             lastProblemCode={null}
           />
-        ) : activeView === 'dashboard' ? (
+        ) : activeView === "dashboard" ? (
           <Dashboard
             onSelectProblem={(id) => {
               handleSelectProblem(id);
-              setActiveView('workspace');
+              setActiveView("workspace");
             }}
-            onReturnToWorkspace={() => setActiveView('workspace')}
+            onReturnToWorkspace={() => setActiveView("workspace")}
           />
+        ) : loadingProblem ||
+          !currentProblem ||
+          currentProblem.id !== currentProblemId ? (
+          <div role="status" className="p-8 text-slate-300">
+            Loading problem...
+          </div>
         ) : (
           <div className="h-full grid grid-cols-12 divide-x divide-slate-800">
             {/* Left Column: Problem Statement & Objectives (3 cols) */}
             <div className="col-span-3 h-full overflow-hidden bg-slate-900/60">
-              <ProblemDescription problem={currentProblem} loading={loadingProblem} />
+              <ProblemDescription
+                problem={currentProblem}
+                loading={loadingProblem}
+              />
             </div>
 
             {/* Middle Column: Monaco Code Editor & Console Output (6 cols) */}
@@ -382,11 +599,16 @@ export function App() {
               <div className="h-[62%]">
                 <CodeEditor
                   code={studentCode}
-                  onChange={(val) => setStudentCode(val)}
+                  onChange={updateCode}
                   onRun={handleRunCode}
                   onRunWithInput={handleRunWithInput}
                   onReset={handleResetCode}
-                  isRunning={isRunning}
+                  isRunning={isRunning || traceOpen}
+                  disabled={loadingProblem}
+                  onStop={stopExecution}
+                  onTrace={() => {
+                    if (!running.current) setTraceOpen(true);
+                  }}
                   onExplainSelection={handleExplainSelection}
                 />
               </div>
@@ -402,23 +624,36 @@ export function App() {
             </div>
 
             {/* Right Column: AI Socratic Tutor Mentor Panel (3 cols) */}
-            <div className="col-span-3 h-full overflow-hidden">
-              <TutorPanel
-                hint={hint}
-                loadingHint={loadingHint}
-                onRequestHint={handleRequestHint}
-                onRequestExplainError={handleAskExplainError}
-                onOpenConceptModal={() => setConceptModalOpen(true)}
-                onOpenQualityModal={handleOpenQualityModal}
-                onOpenEdgeCaseModal={handleOpenEdgeCaseModal}
-                executionResult={executionResult}
-                recurringWeaknesses={recurringWeaknesses}
-              />
+            <div className="col-span-3 h-full overflow-y-auto">
+              <div className="p-3">
+                <PredictionPanel />
+              </div>
+              <div className="min-h-[600px]">
+                <TutorPanel
+                  hint={hint}
+                  loadingHint={loadingHint}
+                  onRequestHint={handleRequestHint}
+                  onRequestExplainError={handleAskExplainError}
+                  onOpenConceptModal={() => setConceptModalOpen(true)}
+                  onOpenQualityModal={handleOpenQualityModal}
+                  onOpenEdgeCaseModal={handleOpenEdgeCaseModal}
+                  executionResult={executionResult}
+                  recurringWeaknesses={recurringWeaknesses}
+                />
+              </div>
             </div>
           </div>
         )}
       </main>
 
+      {traceOpen && currentProblem && (
+        <TracePanel
+          code={studentCode}
+          problem={currentProblem}
+          onStop={stopExecution}
+          onClose={() => setTraceOpen(false)}
+        />
+      )}
       {/* Interactive Modals */}
       <ConceptModal
         isOpen={conceptModalOpen}

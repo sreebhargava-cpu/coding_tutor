@@ -2,7 +2,8 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import Problem, Attempt, Weakness, TutorInteraction
+from ..models import Problem, Attempt, Weakness, TutorInteraction, User
+from ..auth import current_user, accessible_problem
 from ..schemas import (
     HintRequest,
     HintResponse,
@@ -26,16 +27,16 @@ from ..ai_service import (
 router = APIRouter(prefix="/api/tutor", tags=["Tutor"])
 
 @router.post("/hint", response_model=HintResponse)
-def get_socratic_hint(payload: HintRequest, db: Session = Depends(get_db)):
-    problem = db.query(Problem).filter(Problem.id == payload.problem_id).first()
+def get_socratic_hint(payload: HintRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    problem = accessible_problem(db, user, payload.problem_id)
     if not problem:
         raise HTTPException(status_code=404, detail="Problem not found")
 
     # Fetch top weaknesses for personalization
-    weaknesses = db.query(Weakness).order_by(Weakness.mistake_count.desc()).limit(3).all()
+    weaknesses = db.query(Weakness).filter(Weakness.user_id == user.id).order_by(Weakness.mistake_count.desc()).limit(3).all()
     weakness_names = [w.category for w in weaknesses]
 
-    exec_dict = payload.execution_result.dict() if payload.execution_result else None
+    exec_dict = payload.execution_result.model_dump() if payload.execution_result else None
 
     # Check if Gemini API is available
     from ..ai_service import get_gemini_client
@@ -81,11 +82,12 @@ def get_socratic_hint(payload: HintRequest, db: Session = Depends(get_db)):
 
     # Record tutor interaction
     interaction = TutorInteraction(
+        user_id=user.id,
         problem_id=payload.problem_id,
         interaction_type="hint",
         hint_level=response.hint_level,
         student_code=payload.code,
-        ai_response=json.dumps(response.dict())
+        ai_response=json.dumps(response.model_dump())
     )
     db.add(interaction)
     db.commit()
@@ -93,8 +95,8 @@ def get_socratic_hint(payload: HintRequest, db: Session = Depends(get_db)):
     return response
 
 @router.post("/explain-error", response_model=ExplainErrorResponse)
-def explain_error(payload: ExplainErrorRequest, db: Session = Depends(get_db)):
-    problem = db.query(Problem).filter(Problem.id == payload.problem_id).first()
+def explain_error(payload: ExplainErrorRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    problem = accessible_problem(db, user, payload.problem_id)
     problem_title = problem.title if problem else "Python Problem"
 
     response = explain_runtime_error(
@@ -106,10 +108,11 @@ def explain_error(payload: ExplainErrorRequest, db: Session = Depends(get_db)):
     )
 
     interaction = TutorInteraction(
+        user_id=user.id,
         problem_id=payload.problem_id,
         interaction_type="explain_error",
         student_code=payload.code,
-        ai_response=json.dumps(response.dict())
+        ai_response=json.dumps(response.model_dump())
     )
     db.add(interaction)
     db.commit()
@@ -117,8 +120,8 @@ def explain_error(payload: ExplainErrorRequest, db: Session = Depends(get_db)):
     return response
 
 @router.post("/explain-concept", response_model=ExplainConceptResponse)
-def explain_concept(payload: ExplainConceptRequest, db: Session = Depends(get_db)):
-    problem = db.query(Problem).filter(Problem.id == payload.problem_id).first()
+def explain_concept(payload: ExplainConceptRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    problem = accessible_problem(db, user, payload.problem_id)
     problem_title = problem.title if problem else "Python Problem"
 
     response = explain_concept_in_context(
@@ -129,10 +132,11 @@ def explain_concept(payload: ExplainConceptRequest, db: Session = Depends(get_db
     )
 
     interaction = TutorInteraction(
+        user_id=user.id,
         problem_id=payload.problem_id,
         interaction_type="explain_concept",
         student_code=payload.code,
-        ai_response=json.dumps(response.dict())
+        ai_response=json.dumps(response.model_dump())
     )
     db.add(interaction)
     db.commit()
@@ -140,8 +144,8 @@ def explain_concept(payload: ExplainConceptRequest, db: Session = Depends(get_db
     return response
 
 @router.post("/code-quality", response_model=CodeQualityResponse)
-def get_code_quality(payload: CodeQualityRequest, db: Session = Depends(get_db)):
-    problem = db.query(Problem).filter(Problem.id == payload.problem_id).first()
+def get_code_quality(payload: CodeQualityRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    problem = accessible_problem(db, user, payload.problem_id)
     problem_title = problem.title if problem else "Python Problem"
 
     response = coach_code_quality(
@@ -150,10 +154,11 @@ def get_code_quality(payload: CodeQualityRequest, db: Session = Depends(get_db))
     )
 
     interaction = TutorInteraction(
+        user_id=user.id,
         problem_id=payload.problem_id,
         interaction_type="quality",
         student_code=payload.code,
-        ai_response=json.dumps(response.dict())
+        ai_response=json.dumps(response.model_dump())
     )
     db.add(interaction)
     db.commit()
@@ -161,8 +166,8 @@ def get_code_quality(payload: CodeQualityRequest, db: Session = Depends(get_db))
     return response
 
 @router.post("/edge-cases", response_model=EdgeCaseResponse)
-def get_edge_cases(payload: EdgeCaseRequest, db: Session = Depends(get_db)):
-    problem = db.query(Problem).filter(Problem.id == payload.problem_id).first()
+def get_edge_cases(payload: EdgeCaseRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    problem = accessible_problem(db, user, payload.problem_id)
     problem_title = problem.title if problem else "Python Problem"
     predefined = json.loads(problem.edge_cases) if (problem and problem.edge_cases) else None
 
@@ -173,10 +178,11 @@ def get_edge_cases(payload: EdgeCaseRequest, db: Session = Depends(get_db)):
     )
 
     interaction = TutorInteraction(
+        user_id=user.id,
         problem_id=payload.problem_id,
         interaction_type="edge_case",
         student_code=payload.code,
-        ai_response=json.dumps(response.dict())
+        ai_response=json.dumps(response.model_dump())
     )
     db.add(interaction)
     db.commit()

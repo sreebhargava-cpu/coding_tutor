@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 from ..database import get_db
-from ..models import Problem, Attempt
+from ..models import Problem, Attempt, User
+from ..auth import current_user, visible_problems, accessible_problem
 from ..schemas import (
     ProblemSummary, 
     ProblemDetail, 
@@ -16,12 +17,12 @@ from ..ai_service import generate_custom_problem
 router = APIRouter(prefix="/api/problems", tags=["Problems"])
 
 @router.get("", response_model=List[ProblemSummary])
-def list_problems(db: Session = Depends(get_db)):
-    problems = db.query(Problem).order_by(Problem.order_index).all()
+def list_problems(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    problems = visible_problems(db, user).order_by(Problem.order_index).all()
     result = []
     for p in problems:
-        solved = db.query(Attempt).filter(Attempt.problem_id == p.id, Attempt.is_solved == True).first() is not None
-        attempt_count = db.query(Attempt).filter(Attempt.problem_id == p.id).count()
+        solved = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.problem_id == p.id, Attempt.is_solved == True).first() is not None
+        attempt_count = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.problem_id == p.id).count()
         result.append(
             ProblemSummary(
                 id=p.id,
@@ -38,7 +39,7 @@ def list_problems(db: Session = Depends(get_db)):
     return result
 
 @router.post("/custom/generate")
-def create_custom_problem(payload: CustomProblemGenerateRequest):
+def create_custom_problem(payload: CustomProblemGenerateRequest, user: User = Depends(current_user)):
     """Generate a custom coding challenge via Gemini based on natural language prompt."""
     if not payload.description.strip():
         raise HTTPException(status_code=400, detail="Description prompt cannot be empty.")
@@ -55,20 +56,16 @@ def create_custom_problem(payload: CustomProblemGenerateRequest):
     return generated
 
 @router.post("/custom/save")
-def save_custom_problem(payload: CustomProblemSaveRequest, db: Session = Depends(get_db)):
+def save_custom_problem(payload: CustomProblemSaveRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Save a validated custom problem to the library as a first-class challenge."""
-    problem_id = payload.id if payload.id and payload.id.startswith("custom_") else f"custom_{uuid.uuid4().hex[:8]}"
+    problem_id = f"custom_{uuid.uuid4().hex[:16]}"
     
-    # Check if duplicate save
-    existing = db.query(Problem).filter(Problem.id == problem_id).first()
-    if existing:
-        return {"status": "already_saved", "id": existing.id, "title": existing.title}
-
     # Determine next order index
     max_order = db.query(Problem).count()
 
     problem = Problem(
         id=problem_id,
+        owner_id=user.id,
         title=payload.title,
         difficulty=payload.difficulty,
         category=payload.category,
@@ -76,7 +73,7 @@ def save_custom_problem(payload: CustomProblemSaveRequest, db: Session = Depends
         learning_objective=payload.learning_objective,
         starter_code=payload.starter_code,
         function_name=payload.function_name,
-        test_cases=json.dumps([tc.dict() for tc in payload.test_cases]),
+        test_cases=json.dumps([tc.model_dump() for tc in payload.test_cases]),
         solution_approach=payload.solution_approach or "",
         edge_cases=json.dumps(payload.edge_cases or []),
         order_index=max_order + 1,
@@ -88,18 +85,22 @@ def save_custom_problem(payload: CustomProblemSaveRequest, db: Session = Depends
     return {"status": "saved", "id": problem.id, "title": problem.title}
 
 @router.delete("/{problem_id}")
-def delete_problem(problem_id: str, db: Session = Depends(get_db)):
+def delete_problem(problem_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Delete a custom problem. Preset problems cannot be deleted."""
-    problem = db.query(Problem).filter(Problem.id == problem_id).first()
+    problem = accessible_problem(db, user, problem_id)
     if not problem:
         raise HTTPException(status_code=404, detail="Problem not found")
     
-    if getattr(problem, "is_preset", True):
+    if getattr(problem, "is_preset", True) or problem.owner_id != user.id:
         raise HTTPException(
             status_code=403, 
             detail="Preset curriculum problems cannot be deleted. Only custom problems can be deleted."
         )
     
+    from ..models import Assignment
+    if db.query(Assignment).filter(Assignment.problem_id == problem_id).first():
+        raise HTTPException(409, "Remove classroom assignments before deleting this problem")
+
     # Delete problem and its cascading attempts
     attempts_count = db.query(Attempt).filter(Attempt.problem_id == problem_id).count()
     db.delete(problem)
@@ -113,12 +114,12 @@ def delete_problem(problem_id: str, db: Session = Depends(get_db)):
     }
 
 @router.get("/{problem_id}", response_model=ProblemDetail)
-def get_problem(problem_id: str, db: Session = Depends(get_db)):
-    problem = db.query(Problem).filter(Problem.id == problem_id).first()
+def get_problem(problem_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    problem = accessible_problem(db, user, problem_id)
     if not problem:
         raise HTTPException(status_code=404, detail="Problem not found")
     
-    solved = db.query(Attempt).filter(Attempt.problem_id == problem.id, Attempt.is_solved == True).first() is not None
+    solved = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.problem_id == problem.id, Attempt.is_solved == True).first() is not None
 
     test_cases_data = json.loads(problem.test_cases) if problem.test_cases else []
     edge_cases_data = json.loads(problem.edge_cases) if problem.edge_cases else []
