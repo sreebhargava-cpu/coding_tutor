@@ -81,6 +81,15 @@ export function LearningHub({
   return (
     <div className="h-full overflow-y-auto bg-slate-950 text-slate-100 p-4 md:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
+        <div className="flex justify-end">
+          <button
+            className="hub-button"
+            disabled={loading || busy}
+            onClick={refresh}
+          >
+            Refresh learning data
+          </button>
+        </div>
         <div>
           <p className="text-indigo-300">
             {account.display_name}'s learning studio

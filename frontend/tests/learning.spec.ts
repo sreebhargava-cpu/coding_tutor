@@ -212,6 +212,12 @@ test("teacher creates classroom and assignment; learner joins and sees work", as
     .getByRole("button", { name: "Open problem", exact: true })
     .click();
   await expect(learner.locator(".monaco-editor").first()).toBeVisible();
+  await teacher
+    .getByRole("button", { name: "Refresh learning data", exact: true })
+    .click();
+  await expect(
+    teacher.getByRole("cell", { name: "Test Learner", exact: true }),
+  ).toBeVisible();
   await teacher.screenshot({
     path: "test-results/classroom.png",
     fullPage: true,
