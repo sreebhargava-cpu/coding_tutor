@@ -41,13 +41,13 @@ class CustomProblemGenerateRequest(BaseModel):
 
 class CustomProblemSaveRequest(BaseModel):
     id: Optional[str] = None
-    title: str
-    difficulty: str = "Beginner"
-    category: str = "Custom"
+    title: str = Field(min_length=1, max_length=150)
+    difficulty: str = Field(default="Beginner", max_length=20)
+    category: str = Field(default="Custom", min_length=1, max_length=50)
     description: str = Field(min_length=1, max_length=12000)
     learning_objective: str
     starter_code: str
-    function_name: str
+    function_name: str = Field(min_length=1, max_length=80)
     test_cases: List[TestCaseItem]
     solution_approach: Optional[str] = ""
     edge_cases: Optional[List[Dict[str, Any]]] = None
@@ -181,7 +181,7 @@ class RecordAttemptRequest(BaseModel):
     problem_id: str
     code: str = Field(max_length=50000)
     status: Literal["passed", "wrong_answer", "runtime_error", "syntax_error", "timeout"]
-    error_type: Optional[str] = None
+    error_type: Optional[str] = Field(default=None, max_length=80)
     error_message: Optional[str] = None
     error_line: Optional[int] = None
     bug_category: Optional[str] = Field(default=None, max_length=50)

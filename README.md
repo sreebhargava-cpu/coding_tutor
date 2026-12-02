@@ -53,7 +53,7 @@ Code and relevant execution context are sent to Gemini when live tutoring is ena
 
 Startup applies an idempotent SQLite migration without deleting old attempts or interactions. Previous shared records are isolated under the reserved `legacy` owner and are not exposed to newly registered accounts. Existing unowned custom problems remain in the database but are not shared with new users. Back up an existing database before upgrading. Fresh installations start with only the preset curriculum.
 
-`DATABASE_URL` defaults to `sqlite:///./coding_tutor.db`, relative to the backend process working directory. Use an absolute SQLite URL to choose a stable location. SQLite is the supported migration target for this release.
+`DATABASE_URL` defaults to `sqlite:///./coding_tutor.db`, relative to the backend process working directory. Use an absolute SQLite URL to choose a stable local location. Fresh PostgreSQL installations are also supported for online hosting; legacy database upgrades currently support SQLite. Moving local records to PostgreSQL requires an explicit import.
 
 ## Verification
 
@@ -73,6 +73,6 @@ Backend tests create a fresh temporary SQLite database for each test. Browser te
 
 ## Deployment boundaries
 
-For a persistent single-service online deployment, see [DEPLOYMENT.md](DEPLOYMENT.md) and the root `render.yaml`. Hosting keeps the Gemini key on the server and lets laptops share accounts and progress through one HTTPS URL.
+For free online hosting with a persistent Neon PostgreSQL database, see [DEPLOYMENT.md](DEPLOYMENT.md) and the root `render.yaml`. Hosting keeps the Gemini key on the server and lets laptops share accounts and progress through one HTTPS URL. Free services sleep when idle and have usage limits.
 
 Use HTTPS and a reverse proxy with login/API rate limits for public deployment. Sessions are bearer tokens in browser local storage; use trusted dependencies and a restrictive script policy. Classroom statistics represent browser practice results, not tamper-proof examination grades. The worker isolates execution between runs and keeps it off the UI thread; it is not a security boundary for hostile code or a hard memory quota. Password recovery, email verification, and managed production hosting are outside this release.

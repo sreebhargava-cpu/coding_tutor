@@ -18,8 +18,15 @@ def seed_database():
     """Seeds predefined problems if the database is fresh or updates missing fields."""
     db = SessionLocal()
     try:
+        # One read avoids 200 network round trips when a hosted database wakes.
+        existing_by_id = {
+            problem.id: problem
+            for problem in db.query(Problem)
+            .filter(Problem.id.in_([item["id"] for item in PREDEFINED_PROBLEMS]))
+            .all()
+        }
         for p_data in PREDEFINED_PROBLEMS:
-            existing = db.query(Problem).filter(Problem.id == p_data["id"]).first()
+            existing = existing_by_id.get(p_data["id"])
             hints_json = json.dumps(p_data.get("hints", []))
             test_cases_json = json.dumps(p_data["test_cases"])
             edge_cases_json = json.dumps(p_data.get("edge_cases", []))

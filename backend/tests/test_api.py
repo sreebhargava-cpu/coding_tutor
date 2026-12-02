@@ -2,25 +2,37 @@
 
 import os
 import sys
+from uuid import uuid4
 from datetime import datetime, timedelta
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text, inspect
+from sqlalchemy.schema import CreateSchema, DropSchema
 from sqlalchemy.orm import sessionmaker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
-from app.database import Base, get_db
+from app.database import Base, get_db, create_database_engine
 from app.models import LoginSession, MistakeNote
 from app.time_utils import utcnow
 
 
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False}
-    )
+@pytest.fixture(params=["sqlite"] + (["postgresql"] if os.getenv("TEST_POSTGRES_URL") else []))
+def client(request, tmp_path, monkeypatch):
+    admin = None
+    schema = None
+    if request.param == "postgresql":
+        admin = create_database_engine(os.environ["TEST_POSTGRES_URL"])
+        schema = "tutor_test_" + uuid4().hex
+        with admin.begin() as connection:
+            connection.execute(CreateSchema(schema))
+        # Every ORM table stays inside a new disposable schema; never touch public data.
+        engine = admin.execution_options(schema_translate_map={None: schema})
+    else:
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False}
+        )
     factory = sessionmaker(bind=engine)
     monkeypatch.setattr(main, "engine", engine)
     monkeypatch.setattr(main, "SessionLocal", factory)
@@ -32,11 +44,19 @@ def client(tmp_path, monkeypatch):
             yield db
 
     main.app.dependency_overrides[get_db] = override
-    with TestClient(main.app) as c:
-        c.factory = factory
-        yield c
-    main.app.dependency_overrides.clear()
-    engine.dispose()
+    try:
+        with TestClient(main.app) as c:
+            c.factory = factory
+            yield c
+    finally:
+        main.app.dependency_overrides.clear()
+        engine.dispose()
+        if admin is not None:
+            try:
+                with admin.begin() as connection:
+                    connection.execute(DropSchema(schema, cascade=True))
+            finally:
+                admin.dispose()
 
 
 def account(client, name="alice", role="learner"):
@@ -108,6 +128,34 @@ def test_session_expiry(client):
         db.query(LoginSession).update({"expires_at": utcnow() - timedelta(seconds=1)})
         db.commit()
     assert client.get("/api/progress/summary", headers=h).status_code == 401
+
+
+def test_catalog_counts_failed_and_solved_attempts_per_learner(client):
+    learner = account(client)
+    other = account(client, "other")
+    assert attempt(client, learner).status_code == 200
+    assert attempt(client, learner, True).status_code == 200
+    response = client.get("/api/problems", headers=learner)
+    assert response.status_code == 200, response.text
+    catalog = response.json()
+    assert len(catalog) == 200
+    first = next(p for p in catalog if p["id"] == "p1_celsius_to_fahrenheit")
+    assert first["is_solved"] is True and first["attempt_count"] == 2
+    other_first = next(p for p in client.get("/api/problems", headers=other).json()
+                       if p["id"] == first["id"])
+    assert other_first["is_solved"] is False and other_first["attempt_count"] == 0
+
+
+def test_restart_seeding_preserves_saved_learner_work(client):
+    learner = account(client)
+    assert attempt(client, learner, True).status_code == 200
+    main.seed_database()
+    main.seed_database()
+    catalog = client.get("/api/problems", headers=learner).json()
+    assert len(catalog) == 200
+    first = next(p for p in catalog if p["id"] == "p1_celsius_to_fahrenheit")
+    assert first["is_solved"] is True and first["attempt_count"] == 1
+    assert len(client.get("/api/progress/attempts", headers=learner).json()) == 1
 
 
 def test_progress_isolation_reset_and_notebook(client):

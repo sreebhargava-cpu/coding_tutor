@@ -2,7 +2,7 @@ import json
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import case, func
 from typing import List
 from ..database import get_db
 from ..models import Problem, Attempt, User
@@ -25,7 +25,8 @@ def list_problems(db: Session = Depends(get_db), user: User = Depends(current_us
     stats = {
         problem_id: (attempt_count, bool(solved))
         for problem_id, attempt_count, solved in db.query(
-            Attempt.problem_id, func.count(Attempt.id), func.max(Attempt.is_solved)
+            Attempt.problem_id, func.count(Attempt.id),
+            func.max(case((Attempt.is_solved == True, 1), else_=0)),
         )
         .filter(Attempt.user_id == user.id)
         .group_by(Attempt.problem_id)
