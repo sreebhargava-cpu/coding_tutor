@@ -1,11 +1,11 @@
 # Free web service. Persistent data lives in an external free Neon database.
 services:
   - type: web
-    name: adaptive-coding-tutor
+    name: adaptive-coding-tutor-free
     runtime: python
     repo: https://github.com/sreebhargava-cpu/coding_tutor
     branch: feature/online-deployment
-    region: singapore
+    region: oregon
     plan: free
     numInstances: 1
     autoDeployTrigger: "off"

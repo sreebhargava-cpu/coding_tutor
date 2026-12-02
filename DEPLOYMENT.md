@@ -1,11 +1,11 @@
 # Free online deployment
 
-The root `render.yaml` deploys the FastAPI API and built React frontend as one free Render HTTPS web service in Singapore. A separate Neon Free PostgreSQL database keeps accounts and progress when Render restarts or sleeps. Python runs in each visitor's browser; Gemini calls run on the server. Other laptops need only a browser, and the development laptop can be switched off after deployment.
+The root `render.yaml` deploys the FastAPI API and built React frontend as one free Render HTTPS web service in Oregon. A separate Neon Free PostgreSQL database keeps accounts and progress when Render restarts or sleeps. Python runs in each visitor's browser; Gemini calls run on the server. Other laptops need only a browser, and the development laptop can be switched off after deployment.
 
 ## Free resources and limits
 
 - One Render web service on the **Free** compute plan, with a single worker and no disk.
-- One database in a **Neon Free** organization, preferably in AWS Singapore.
+- One database in a **Neon Free** organization. Reuse the same database when replacing the web service so saved work remains intact.
 - Manual deployments from `feature/online-deployment`; Git pushes do not automatically redeploy the service.
 - The existing Gemini API key and free-tier text model. Provider quotas still apply.
 
@@ -15,12 +15,14 @@ The hosted configuration sets `REQUIRE_EXTERNAL_DATABASE=true`: missing PostgreS
 
 ## Deploy
 
-1. Sign in to [Neon](https://console.neon.tech/) and create a project in a **Free** organization. Select Singapore if available. Keep scale-to-zero enabled.
+1. Sign in to [Neon](https://console.neon.tech/) and create a project in a **Free** organization. Prefer a region near the web service for new databases; an existing database can be retained. Keep the Free plan's scale-to-zero behavior.
 2. Obtain the project's pooled PostgreSQL connection string. Keep `sslmode=require` (or stricter) and any channel-binding setting. Treat the URL as a password; do not paste it into Git, chat, frontend code, or logs.
 3. Sign in to [Render](https://dashboard.render.com/) and create a Blueprint from `sreebhargava-cpu/coding_tutor`. Select `feature/online-deployment` and the root `render.yaml` file. If a previous draft still shows paid compute or a disk, reload the plan from the updated branch.
 4. Supply `DATABASE_URL` and `GEMINI_API_KEY` in Render's secret environment settings. The Blueprint prompts for both. `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. If AI is intentionally disabled, leave its key empty; custom AI question generation then remains unavailable.
 5. Confirm the service uses **Free** compute and has **no disk**, then deploy. The build installs dependencies, builds React, and checks the bundled Python runtime. Startup creates a fresh PostgreSQL schema and seeds all 200 problems. Never point an unreviewed deployment at a database used by another app.
 6. Wait for a successful deploy and open the service's returned HTTPS URL. Create an account, run a problem, and request a concept explanation. Successful live responses show a Gemini source; unavailable or quota-limited AI is labeled as fallback.
+
+Gemini rejected requests from the initial Singapore web service with `User location is not supported for the API use`, despite the key working locally. The Blueprint therefore uses Oregon. Verify an actual AI response from the deployed service; a configured key alone does not establish provider availability. Render requires a replacement service to change its region. Keep the database URL, pause sync on the old Blueprint, and suspend the old service after the replacement is verified. In Blueprint Settings, set Auto Sync to No if configuration changes should also require a manual sync; service Auto Deploy and Blueprint Auto Sync are separate controls.
 
 The hosted database starts fresh. Local accounts, progress, classrooms, and custom problems are not uploaded automatically. All laptops using the hosted URL share the hosted database. Existing local sessions do not sign you in to the new origin. Plan an explicit SQLite-to-PostgreSQL import separately if local records must be moved; copying the SQLite file to Render does not migrate it.
 
