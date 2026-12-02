@@ -1,4 +1,36 @@
 import { test, expect, Page } from "@playwright/test";
+
+test("signup explains invalid usernames and accepts a valid account", async ({ page }) => {
+  let registrationRequests = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/auth/register")) registrationRequests++;
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New here? Create an account" }).click();
+  const username = page.getByLabel("Username", { exact: true });
+  const submit = page.getByRole("button", { name: "Create account", exact: true });
+  await username.fill("Siddharth S");
+  await page.getByLabel("Display name", { exact: true }).fill("Siddy");
+  await page.getByLabel("Password", { exact: true }).fill("strong-password-123");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("No spaces");
+  expect(registrationRequests).toBe(0);
+
+  // Older browsers may skip native validation: the actual API error must still be useful.
+  await page.locator("form").evaluate((form: HTMLFormElement) => { form.noValidate = true; });
+  const rejected = page.waitForResponse((response) =>
+    response.url().endsWith("/api/auth/register") && response.status() === 422);
+  await submit.click();
+  await rejected;
+  await expect(page.getByRole("alert")).toContainText("Username can contain only");
+  await expect(page.getByRole("alert")).not.toContainText("Please check the submitted fields");
+
+  await page.locator("form").evaluate((form: HTMLFormElement) => { form.noValidate = false; });
+  await username.fill(`siddharth_s_${Date.now()}`);
+  await submit.click();
+  await expect(page.getByRole("button", { name: "Learning studio", exact: true })).toBeVisible();
+});
+
 async function register(page: Page, role = "learner") {
   await page.goto("/");
   await page

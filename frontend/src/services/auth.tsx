@@ -1,4 +1,34 @@
 import { useState } from "react";
+
+const USERNAME_PATTERN = "[a-zA-Z0-9_.\\-]+";
+const USERNAME_MESSAGE =
+  "Username can contain only letters, numbers, periods, underscores, or hyphens. No spaces; for example, alex_s.";
+
+function requestErrorMessage(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .filter((issue) => issue && typeof issue.msg === "string")
+      .slice(0, 3)
+      .map((issue) => {
+        const field = Array.isArray(issue.loc)
+          ? String(issue.loc[issue.loc.length - 1])
+          : "Field";
+        if (field === "username" && issue.type === "string_pattern_mismatch")
+          return USERNAME_MESSAGE;
+        const labels: Record<string, string> = {
+          username: "Username",
+          display_name: "Display name",
+          password: "Password",
+          role: "Account type",
+        };
+        return `${labels[field] || field.replace(/_/g, " ")}: ${issue.msg}`;
+      });
+    if (messages.length) return messages.join(" ");
+  }
+  return "Please check the submitted fields and try again.";
+}
+
 export interface Account {
   id: string;
   username: string;
@@ -21,11 +51,7 @@ export async function api<T = any>(
   if (!res.ok) {
     if (res.status === 401 && !path.includes("/auth/"))
       window.dispatchEvent(new Event("session-expired"));
-    throw new Error(
-      typeof data.detail === "string"
-        ? data.detail
-        : "Please check the submitted fields and try again.",
-    );
+    throw new Error(requestErrorMessage(data.detail));
   }
   return data;
 }
@@ -74,12 +100,33 @@ export function AuthScreen({
           <input
             required
             name="username"
+            aria-label="Username"
+            aria-describedby="username-help"
             autoComplete="username"
             minLength={3}
             maxLength={80}
-            pattern="[a-zA-Z0-9_.-]+"
+            pattern={USERNAME_PATTERN}
+            title="Use 3–80 letters, numbers, periods, underscores, or hyphens. No spaces."
+            onInvalid={(event) => {
+              const input = event.currentTarget;
+              const message = input.validity.valueMissing
+                ? "Enter a username."
+                : input.validity.tooShort
+                  ? "Username must contain at least 3 characters."
+                  : USERNAME_MESSAGE;
+              input.setCustomValidity(message);
+              setError(message);
+            }}
+            onInput={(event) => {
+              event.currentTarget.setCustomValidity("");
+              setError("");
+            }}
             className="hub-input"
           />
+          <span id="username-help" className="block mt-1 text-xs text-slate-400">
+            3–80 characters: letters, numbers, periods, underscores, or hyphens.
+            No spaces.
+          </span>
         </label>
         {register && (
           <label className="block">
