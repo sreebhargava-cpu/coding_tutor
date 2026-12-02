@@ -66,8 +66,10 @@ def _trace(frame, event, arg):
     return _trace
 def _error(exc):
     frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == '<student_code>']
+    tb_text = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     return {'error_type': type(exc).__name__, 'error_message': str(exc)[:2000],
-            'error_line': exc.lineno if isinstance(exc, SyntaxError) else frames[-1].lineno if frames else None}
+            'error_line': exc.lineno if isinstance(exc, SyntaxError) else frames[-1].lineno if frames else None,
+            'traceback': tb_text[-1500:]}
 try:
     sys.stdout, sys.stderr = _out, _err
     if _request['mode'] == 'trace':

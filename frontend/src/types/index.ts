@@ -54,6 +54,7 @@ export interface ExecutionResult {
   error_type?: string;
   error_message?: string;
   error_line?: number;
+  traceback?: string;
   stdout: string;
   stderr: string;
   passed_tests: number;
@@ -71,6 +72,9 @@ export interface HintResponse {
   targeted_line?: number;
   should_reveal_solution: boolean;
   next_hint_available: boolean;
+  source?: string;
+  is_fallback?: boolean;
+  fallback_reason?: string | null;
 }
 
 export interface ExplainErrorResponse {
@@ -80,6 +84,17 @@ export interface ExplainErrorResponse {
   why_it_happened: string;
   guiding_question: string;
   bug_category: string;
+  relevant_line?: number | null;
+  code_snippet?: string | null;
+  debugging_steps?: string[];
+  source?: string;
+  is_fallback?: boolean;
+  fallback_reason?: string | null;
+}
+
+export interface ConceptTurn {
+  role: "student" | "tutor";
+  content: string;
 }
 
 export interface ExplainConceptResponse {
@@ -88,17 +103,32 @@ export interface ExplainConceptResponse {
   context_in_your_code: string;
   mini_example: string;
   pro_tip: string;
+  follow_up_suggestions?: string[];
+  source?: string;
+  is_fallback?: boolean;
+  fallback_reason?: string | null;
+}
+
+export interface CodeQualityLineReference {
+  line?: number | null;
+  category: string;
+  deduction: number;
+  message: string;
 }
 
 export interface CodeQualityResponse {
   source: string;
   rubric: Record<string, number>;
+  rubric_max?: Record<string, number>;
   findings: string[];
+  line_references?: CodeQualityLineReference[];
   score: number;
   readability_feedback: string;
   strengths: string[];
   improvement_questions: string[];
   pythonic_tips: string[];
+  is_fallback?: boolean;
+  fallback_reason?: string | null;
 }
 
 export interface EdgeCaseItem {
@@ -113,6 +143,9 @@ export interface EdgeCaseResponse {
   intro_message: string;
   edge_cases: EdgeCaseItem[];
   socratic_challenge_question: string;
+  source?: string;
+  is_fallback?: boolean;
+  fallback_reason?: string | null;
 }
 
 export interface DifficultyStat {

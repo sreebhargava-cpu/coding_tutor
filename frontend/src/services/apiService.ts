@@ -4,6 +4,7 @@ import {
   HintResponse,
   ExplainErrorResponse,
   ExplainConceptResponse,
+  ConceptTurn,
   CodeQualityResponse,
   EdgeCaseResponse,
   ProgressSummary,
@@ -52,10 +53,12 @@ export async function requestSocraticHint(
   currentHintLevel: number,
   previousHints: string[],
   attemptNumber: number,
+  signal?: AbortSignal,
 ): Promise<HintResponse> {
   const res = await authenticatedFetch(`${API_BASE}/tutor/hint`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({
       problem_id: problemId,
       code,
@@ -65,7 +68,6 @@ export async function requestSocraticHint(
       attempt_number: attemptNumber,
     }),
   });
-  if (!res.ok) throw new Error("Failed to request hint");
   return res.json();
 }
 
@@ -75,71 +77,160 @@ export async function requestExplainError(
   errorType: string,
   errorMessage: string,
   errorLine?: number,
+  traceback?: string,
+  signal?: AbortSignal,
 ): Promise<ExplainErrorResponse> {
   const res = await authenticatedFetch(`${API_BASE}/tutor/explain-error`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({
       problem_id: problemId,
       code,
       error_type: errorType,
       error_message: errorMessage,
       error_line: errorLine,
+      traceback,
     }),
   });
-  if (!res.ok) throw new Error("Failed to explain error");
   return res.json();
 }
 
 export async function requestExplainConcept(
-  problemId: string,
+  problemId: string | undefined,
   code: string,
   selectedText: string,
   conceptName?: string,
+  question?: string,
+  conversationHistory: ConceptTurn[] = [],
+  signal?: AbortSignal,
 ): Promise<ExplainConceptResponse> {
   const res = await authenticatedFetch(`${API_BASE}/tutor/explain-concept`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({
-      problem_id: problemId,
+      problem_id: problemId || null,
       code,
       selected_text: selectedText,
       concept_name: conceptName || selectedText,
+      question: question || conceptName || selectedText,
+      conversation_history: conversationHistory,
     }),
   });
-  if (!res.ok) throw new Error("Failed to explain concept");
   return res.json();
+}
+
+export async function streamExplainConcept(
+  params: {
+    problemId?: string;
+    code: string;
+    selectedText: string;
+    conceptName?: string;
+    question?: string;
+    conversationHistory?: ConceptTurn[];
+  },
+  onChunk: (chunkText: string) => void,
+  signal?: AbortSignal,
+): Promise<ExplainConceptResponse> {
+  const res = await authenticatedFetch(`${API_BASE}/tutor/explain-concept/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify({
+      problem_id: params.problemId || null,
+      code: params.code,
+      selected_text: params.selectedText,
+      concept_name: params.conceptName || params.selectedText,
+      question: params.question || params.conceptName || params.selectedText,
+      conversation_history: params.conversationHistory || [],
+    }),
+  });
+
+  if (!res.body) {
+    return requestExplainConcept(
+      params.problemId,
+      params.code,
+      params.selectedText,
+      params.conceptName,
+      params.question,
+      params.conversationHistory || [],
+      signal,
+    );
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalResponse: ExplainConceptResponse | null = null;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n\n");
+    buffer = events.pop() || "";
+    for (const rawEvent of events) {
+      const dataLine = rawEvent
+        .split("\n")
+        .find((line) => line.startsWith("data: "));
+      if (!dataLine) continue;
+      try {
+        const parsed = JSON.parse(dataLine.slice(6));
+        if (parsed.event === "chunk" && typeof parsed.text === "string") {
+          onChunk(parsed.text);
+        } else if (parsed.event === "done" && parsed.response) {
+          finalResponse = parsed.response as ExplainConceptResponse;
+        }
+      } catch {
+        // Ignore malformed SSE chunk
+      }
+    }
+  }
+
+  if (finalResponse) return finalResponse;
+  return requestExplainConcept(
+    params.problemId,
+    params.code,
+    params.selectedText,
+    params.conceptName,
+    params.question,
+    params.conversationHistory || [],
+    signal,
+  );
 }
 
 export async function requestCodeQuality(
   problemId: string,
   code: string,
+  signal?: AbortSignal,
 ): Promise<CodeQualityResponse> {
   const res = await authenticatedFetch(`${API_BASE}/tutor/code-quality`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({
       problem_id: problemId,
       code,
     }),
   });
-  if (!res.ok) throw new Error("Failed to analyze code quality");
   return res.json();
 }
 
 export async function requestEdgeCases(
   problemId: string,
   code: string,
+  signal?: AbortSignal,
 ): Promise<EdgeCaseResponse> {
   const res = await authenticatedFetch(`${API_BASE}/tutor/edge-cases`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({
       problem_id: problemId,
       code,
     }),
   });
-  if (!res.ok) throw new Error("Failed to generate edge cases");
   return res.json();
 }
 

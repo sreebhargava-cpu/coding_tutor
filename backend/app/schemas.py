@@ -91,13 +91,17 @@ class HintResponse(BaseModel):
     targeted_line: Optional[int] = None
     should_reveal_solution: bool = False
     next_hint_available: bool = True
+    source: str = "gemini"
+    is_fallback: bool = False
+    fallback_reason: Optional[str] = None
 
 class ExplainErrorRequest(BaseModel):
     problem_id: str
     code: str = Field(max_length=50000)
-    error_type: str
-    error_message: str
+    error_type: str = ""
+    error_message: str = ""
     error_line: Optional[int] = None
+    traceback: Optional[str] = None
 
 class ExplainErrorResponse(BaseModel):
     error_type: str
@@ -106,19 +110,35 @@ class ExplainErrorResponse(BaseModel):
     why_it_happened: str
     guiding_question: str
     bug_category: str
+    relevant_line: Optional[int] = None
+    code_snippet: Optional[str] = None
+    debugging_steps: List[str] = Field(default_factory=list)
+    source: str = "gemini"
+    is_fallback: bool = False
+    fallback_reason: Optional[str] = None
+
+class ConceptTurn(BaseModel):
+    role: Literal["student", "tutor"]
+    content: str = Field(max_length=4000)
 
 class ExplainConceptRequest(BaseModel):
-    problem_id: str
-    code: str = Field(max_length=50000)
-    selected_text: str
+    problem_id: Optional[str] = None
+    code: str = Field(default="", max_length=50000)
+    selected_text: str = Field(default="", max_length=2000)
     concept_name: Optional[str] = None
+    question: Optional[str] = Field(default=None, max_length=2000)
+    conversation_history: List[ConceptTurn] = Field(default_factory=list)
 
 class ExplainConceptResponse(BaseModel):
     concept_name: str
     explanation: str
-    context_in_your_code: str
-    mini_example: str
-    pro_tip: str
+    context_in_your_code: str = ""
+    mini_example: str = ""
+    pro_tip: str = ""
+    follow_up_suggestions: List[str] = Field(default_factory=list)
+    source: str = "gemini"
+    is_fallback: bool = False
+    fallback_reason: Optional[str] = None
 
 class CodeQualityRequest(BaseModel):
     problem_id: str
@@ -128,11 +148,15 @@ class CodeQualityResponse(BaseModel):
     score: int = Field(ge=0, le=100)
     source: str = "AST analysis"
     rubric: Dict[str, int] = Field(default_factory=dict)
+    rubric_max: Dict[str, int] = Field(default_factory=dict)
     findings: List[str] = Field(default_factory=list)
+    line_references: List[Dict[str, Any]] = Field(default_factory=list)
     readability_feedback: str
     strengths: List[str]
     improvement_questions: List[str]
     pythonic_tips: List[str]
+    is_fallback: bool = False
+    fallback_reason: Optional[str] = None
 
 class EdgeCaseRequest(BaseModel):
     problem_id: str
@@ -149,6 +173,9 @@ class EdgeCaseResponse(BaseModel):
     intro_message: str
     edge_cases: List[EdgeCaseItem]
     socratic_challenge_question: str
+    source: str = "gemini"
+    is_fallback: bool = False
+    fallback_reason: Optional[str] = None
 
 class RecordAttemptRequest(BaseModel):
     problem_id: str

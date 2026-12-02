@@ -70,13 +70,23 @@ test("learner workflow: save, hints, run, trace, history, notebook, prediction a
   await expect(page.getByRole("dialog")).toContainText("Call stack");
   await page.getByRole("button", { name: "Close visualizer" }).click();
   await expect(
-    page.getByRole("button", { name: "Run this exercise", exact: true }),
+    page.getByRole("button", { name: "Check prediction", exact: true }),
   ).toHaveCount(0);
-  await page.getByLabel("Your prediction").fill("6");
-  await page.getByRole("button", { name: "Check prediction" }).click();
+  await expect(page.getByText("Predict the output")).toHaveCount(0);
+  await page.getByRole("button", { name: "Code Quality", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Run this exercise", exact: true }),
+    page.getByText("Readability & Quality Score", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Explain Concept", exact: true })
+    .click();
+  await page
+    .getByPlaceholder(/Ask anything/i)
+    .fill("Explain recursion from scratch");
+  await page.getByRole("button", { name: "Explain", exact: true }).click();
+  await expect(page.getByText("Base case", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await page
     .getByRole("button", { name: "Learning studio", exact: true })
     .click();

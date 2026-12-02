@@ -1,20 +1,21 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
-  ProblemSummary,
-  ProblemDetail,
-  ExecutionResult,
   HintResponse,
   ExplainConceptResponse,
+  ConceptTurn,
   CodeQualityResponse,
   EdgeCaseResponse,
   ExplainErrorResponse,
+  ProblemSummary,
+  ProblemDetail,
+  ExecutionResult,
 } from "./types";
 import {
   fetchProblems,
   fetchProblemDetail,
   requestSocraticHint,
   requestExplainError,
-  requestExplainConcept,
+  streamExplainConcept,
   requestCodeQuality,
   requestEdgeCases,
   recordAttempt,
@@ -42,7 +43,6 @@ import { HomePage } from "./components/HomePage";
 import { api, Account, AuthScreen } from "./services/auth";
 import { LearningHub } from "./components/LearningHub";
 import { TracePanel } from "./components/TracePanel";
-import { PredictionPanel } from "./components/PredictionPanel";
 
 export function App() {
   const [account, setAccount] = useState<Account | null>(null);
@@ -139,6 +139,7 @@ function TutorApp({
   const [previousHints, setPreviousHints] = useState<string[]>([]);
   const [hintsUsedCount, setHintsUsedCount] = useState<number>(0);
   const [loadingHint, setLoadingHint] = useState<boolean>(false);
+  const [hintError, setHintError] = useState<string | null>(null);
   const [recurringWeaknesses, setRecurringWeaknesses] = useState<string[]>([]);
 
   // Navigation View
@@ -151,7 +152,10 @@ function TutorApp({
   const [conceptData, setConceptData] = useState<ExplainConceptResponse | null>(
     null,
   );
+  const [conceptStreamingText, setConceptStreamingText] = useState<string>("");
+  const [conceptHistory, setConceptHistory] = useState<ConceptTurn[]>([]);
   const [conceptLoading, setConceptLoading] = useState<boolean>(false);
+  const [conceptError, setConceptError] = useState<string | null>(null);
   const [selectedConceptText, setSelectedConceptText] = useState<string>("");
 
   const [qualityModalOpen, setQualityModalOpen] = useState<boolean>(false);
@@ -159,6 +163,7 @@ function TutorApp({
     null,
   );
   const [qualityLoading, setQualityLoading] = useState<boolean>(false);
+  const [qualityError, setQualityError] = useState<string | null>(null);
 
   const [edgeCaseModalOpen, setEdgeCaseModalOpen] = useState<boolean>(false);
   const [edgeCaseData, setEdgeCaseData] = useState<EdgeCaseResponse | null>(
@@ -169,6 +174,20 @@ function TutorApp({
   const [errorModalOpen, setErrorModalOpen] = useState<boolean>(false);
   const [errorData, setErrorData] = useState<ExplainErrorResponse | null>(null);
   const [errorLoading, setErrorLoading] = useState<boolean>(false);
+  const [errorExplainError, setErrorExplainError] = useState<string | null>(
+    null,
+  );
+
+  // Track the exact code that produced the latest executionResult and in-flight requests
+  const lastExecutedCodeRef = useRef<string>("");
+  const abortRefs = useRef<Record<string, AbortController | null>>({});
+
+  const cancelTutorRequests = useCallback(() => {
+    Object.values(abortRefs.current).forEach((ctrl) => ctrl?.abort());
+    abortRefs.current = {};
+  }, []);
+
+  useEffect(() => () => cancelTutorRequests(), [cancelTutorRequests]);
 
   // Preload Pyodide
   useEffect(() => {
@@ -195,20 +214,33 @@ function TutorApp({
         setIsRunning(false);
         setTraceOpen(false);
       }
+      cancelTutorRequests();
       selectedProblem.current = id;
       setCurrentProblemId(id);
       setHint(null);
+      setHintError(null);
+      setLoadingHint(false);
       setConceptData(null);
+      setConceptStreamingText("");
+      setConceptHistory([]);
+      setConceptError(null);
+      setConceptLoading(false);
       setQualityData(null);
+      setQualityError(null);
+      setQualityLoading(false);
       setErrorData(null);
+      setErrorExplainError(null);
+      setErrorLoading(false);
       setEdgeCaseData(null);
+      setEdgeCaseLoading(false);
+      lastExecutedCodeRef.current = "";
       setConceptModalOpen(false);
       setQualityModalOpen(false);
       setErrorModalOpen(false);
       setEdgeCaseModalOpen(false);
       localStorage.setItem(storageKey("lastProblemId"), id);
     },
-    [traceOpen],
+    [traceOpen, cancelTutorRequests],
   );
 
   // Fetch problem list on start
@@ -291,19 +323,24 @@ function TutorApp({
     if (loadingProblem || running.current || traceOpen) return;
     running.current = true;
     const generation = ++runGeneration.current;
+    const codeSnapshot = studentCode;
     setNotice("");
     setIsRunning(true);
     setActiveRunMode("script");
 
     try {
-      const res = await runWithInput(studentCode, userInput);
+      const res = await runWithInput(codeSnapshot, userInput);
       if (generation !== runGeneration.current) return;
+      lastExecutedCodeRef.current = codeSnapshot;
+      setErrorData(null);
+      setErrorExplainError(null);
       setScriptResult(res);
       setExecutionResult({
         status: res.status === "success" ? "passed" : (res.status as any),
         error_type: res.error_type,
         error_message: res.error_message,
         error_line: res.error_line,
+        traceback: (res as any).traceback,
         stdout: res.stdout,
         stderr: res.stderr,
         passed_tests: res.status === "success" ? 1 : 0,
@@ -327,17 +364,21 @@ function TutorApp({
       return;
     running.current = true;
     const generation = ++runGeneration.current;
+    const codeSnapshot = studentCode;
     setNotice("");
     setIsRunning(true);
     setActiveRunMode("test");
 
     try {
       const res = await executeAndTestCode(
-        studentCode,
+        codeSnapshot,
         currentProblem.function_name,
         currentProblem.test_cases,
       );
       if (generation !== runGeneration.current) return;
+      lastExecutedCodeRef.current = codeSnapshot;
+      setErrorData(null);
+      setErrorExplainError(null);
       setExecutionResult(res);
       if (res.error_type === "Cancelled") return;
 
@@ -358,7 +399,7 @@ function TutorApp({
         (res.status === "timeout" ? "loops" : "logical_error");
       await recordAttempt(
         currentProblem.id,
-        studentCode,
+        codeSnapshot,
         res,
         bugCategory,
         hintsUsedCount,
@@ -385,11 +426,15 @@ function TutorApp({
 
   // Socratic Hint Progression
   const handleRequestHint = async (nextLevel: boolean = false) => {
-    if (!currentProblem || loadingProblem) return;
+    if (!currentProblem || loadingProblem || loadingHint) return;
     const problemId = currentProblem.id;
+    abortRefs.current.hint?.abort();
+    const ctrl = new AbortController();
+    abortRefs.current.hint = ctrl;
 
     const targetLevel = nextLevel ? Math.min(3, hintLevel + 1) : hintLevel;
     setLoadingHint(true);
+    setHintError(null);
 
     try {
       const hintRes = await requestSocraticHint(
@@ -399,42 +444,61 @@ function TutorApp({
         targetLevel,
         previousHints,
         1,
+        ctrl.signal,
       );
 
-      if (selectedProblem.current !== problemId) return;
+      if (selectedProblem.current !== problemId || ctrl.signal.aborted) return;
       setHint(hintRes);
       setHintLevel(targetLevel);
       setPreviousHints((prev) => [...prev, hintRes.socratic_question]);
       setHintsUsedCount((prev) => prev + 1);
-    } catch (err) {
-      setNotice("Failed to request hint: " + String(err));
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+      setHintError(err?.message || "Failed to request hint.");
     } finally {
-      setLoadingHint(false);
+      if (!ctrl.signal.aborted) {
+        setLoadingHint(false);
+      }
     }
   };
 
-  // Explain Error Action
+  // Explain Error Action (always uses latest execution error and its code snapshot)
   const handleAskExplainError = async () => {
-    if (!currentProblem || loadingProblem || !executionResult?.error_type)
-      return;
+    if (!currentProblem || loadingProblem || !executionResult) return;
+    const errType =
+      executionResult.error_type ||
+      (executionResult.status === "timeout" ? "Timeout" : "");
+    if (!errType) return;
+
     const problemId = currentProblem.id;
+    abortRefs.current.error?.abort();
+    const ctrl = new AbortController();
+    abortRefs.current.error = ctrl;
+
+    setErrorData(null);
+    setErrorExplainError(null);
     setErrorLoading(true);
     setErrorModalOpen(true);
 
     try {
       const exp = await requestExplainError(
         currentProblem.id,
-        studentCode,
-        executionResult.error_type,
+        lastExecutedCodeRef.current || studentCode,
+        errType,
         executionResult.error_message || "",
         executionResult.error_line,
+        executionResult.traceback || executionResult.stderr,
+        ctrl.signal,
       );
-      if (selectedProblem.current !== problemId) return;
+      if (selectedProblem.current !== problemId || ctrl.signal.aborted) return;
       setErrorData(exp);
-    } catch (err) {
-      setNotice("Failed to explain error: " + String(err));
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+      setErrorExplainError(err?.message || "Failed to explain error.");
     } finally {
-      setErrorLoading(false);
+      if (!ctrl.signal.aborted) {
+        setErrorLoading(false);
+      }
     }
   };
 
@@ -442,26 +506,64 @@ function TutorApp({
   const handleExplainSelection = (text: string) => {
     setSelectedConceptText(text);
     setConceptModalOpen(true);
-    handleSearchConcept(text);
+    handleSearchConcept(text, false);
   };
 
-  const handleSearchConcept = async (conceptName: string) => {
-    if (!currentProblem || loadingProblem) return;
-    const problemId = currentProblem.id;
+  const handleSearchConcept = async (
+    conceptName: string,
+    isFollowUp: boolean = false,
+  ) => {
+    if (loadingProblem) return;
+    const problemId = currentProblem?.id;
+    abortRefs.current.concept?.abort();
+    const ctrl = new AbortController();
+    abortRefs.current.concept = ctrl;
+
+    const nextHistory = isFollowUp ? conceptHistory : [];
+    if (!isFollowUp) {
+      setConceptHistory([]);
+    }
+
+    setConceptError(null);
+    setConceptStreamingText("");
     setConceptLoading(true);
+
     try {
-      const data = await requestExplainConcept(
-        currentProblem.id,
-        studentCode,
-        conceptName,
-        conceptName,
+      const data = await streamExplainConcept(
+        {
+          problemId,
+          code: studentCode,
+          selectedText: conceptName,
+          conceptName,
+          question: conceptName,
+          conversationHistory: nextHistory,
+        },
+        (chunk) => {
+          if (!ctrl.signal.aborted) {
+            setConceptStreamingText((prev) => prev + chunk);
+          }
+        },
+        ctrl.signal,
       );
-      if (selectedProblem.current !== problemId) return;
+      if (
+        (problemId && selectedProblem.current !== problemId) ||
+        ctrl.signal.aborted
+      ) {
+        return;
+      }
       setConceptData(data);
-    } catch (err) {
-      setNotice("Failed to explain concept: " + String(err));
+      setConceptHistory([
+        ...nextHistory,
+        { role: "student", content: conceptName },
+        { role: "tutor", content: data.explanation },
+      ]);
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+      setConceptError(err?.message || "Failed to explain concept.");
     } finally {
-      setConceptLoading(false);
+      if (!ctrl.signal.aborted) {
+        setConceptLoading(false);
+      }
     }
   };
 
@@ -469,16 +571,29 @@ function TutorApp({
   const handleOpenQualityModal = async () => {
     if (!currentProblem || loadingProblem) return;
     const problemId = currentProblem.id;
+    abortRefs.current.quality?.abort();
+    const ctrl = new AbortController();
+    abortRefs.current.quality = ctrl;
+
+    setQualityData(null);
+    setQualityError(null);
     setQualityModalOpen(true);
     setQualityLoading(true);
     try {
-      const q = await requestCodeQuality(currentProblem.id, studentCode);
-      if (selectedProblem.current !== problemId) return;
+      const q = await requestCodeQuality(
+        currentProblem.id,
+        studentCode,
+        ctrl.signal,
+      );
+      if (selectedProblem.current !== problemId || ctrl.signal.aborted) return;
       setQualityData(q);
-    } catch (err) {
-      setNotice("Failed to get quality feedback: " + String(err));
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+      setQualityError(err?.message || "Failed to analyze code quality.");
     } finally {
-      setQualityLoading(false);
+      if (!ctrl.signal.aborted) {
+        setQualityLoading(false);
+      }
     }
   };
 
@@ -486,16 +601,28 @@ function TutorApp({
   const handleOpenEdgeCaseModal = async () => {
     if (!currentProblem || loadingProblem) return;
     const problemId = currentProblem.id;
+    abortRefs.current.edge?.abort();
+    const ctrl = new AbortController();
+    abortRefs.current.edge = ctrl;
+
+    setEdgeCaseData(null);
     setEdgeCaseModalOpen(true);
     setEdgeCaseLoading(true);
     try {
-      const ec = await requestEdgeCases(currentProblem.id, studentCode);
-      if (selectedProblem.current !== problemId) return;
+      const ec = await requestEdgeCases(
+        currentProblem.id,
+        studentCode,
+        ctrl.signal,
+      );
+      if (selectedProblem.current !== problemId || ctrl.signal.aborted) return;
       setEdgeCaseData(ec);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
       setNotice("Failed to get edge cases: " + String(err));
     } finally {
-      setEdgeCaseLoading(false);
+      if (!ctrl.signal.aborted) {
+        setEdgeCaseLoading(false);
+      }
     }
   };
 
@@ -505,7 +632,10 @@ function TutorApp({
       window.confirm("Reset editor to original starter code?")
     ) {
       updateCode(currentProblem.starter_code);
+      lastExecutedCodeRef.current = "";
       setExecutionResult(null);
+      setErrorData(null);
+      setErrorExplainError(null);
     }
   };
 
@@ -624,23 +754,19 @@ function TutorApp({
             </div>
 
             {/* Right Column: AI Socratic Tutor Mentor Panel (3 cols) */}
-            <div className="col-span-3 h-full overflow-y-auto">
-              <div className="p-3">
-                <PredictionPanel />
-              </div>
-              <div className="min-h-[600px]">
-                <TutorPanel
-                  hint={hint}
-                  loadingHint={loadingHint}
-                  onRequestHint={handleRequestHint}
-                  onRequestExplainError={handleAskExplainError}
-                  onOpenConceptModal={() => setConceptModalOpen(true)}
-                  onOpenQualityModal={handleOpenQualityModal}
-                  onOpenEdgeCaseModal={handleOpenEdgeCaseModal}
-                  executionResult={executionResult}
-                  recurringWeaknesses={recurringWeaknesses}
-                />
-              </div>
+            <div className="col-span-3 h-full overflow-hidden">
+              <TutorPanel
+                hint={hint}
+                loadingHint={loadingHint}
+                hintError={hintError}
+                onRequestHint={handleRequestHint}
+                onRequestExplainError={handleAskExplainError}
+                onOpenConceptModal={() => setConceptModalOpen(true)}
+                onOpenQualityModal={handleOpenQualityModal}
+                onOpenEdgeCaseModal={handleOpenEdgeCaseModal}
+                executionResult={executionResult}
+                recurringWeaknesses={recurringWeaknesses}
+              />
             </div>
           </div>
         )}
@@ -659,8 +785,17 @@ function TutorApp({
         isOpen={conceptModalOpen}
         onClose={() => setConceptModalOpen(false)}
         conceptData={conceptData}
+        streamingText={conceptStreamingText}
         loading={conceptLoading}
+        error={conceptError}
         onSearchConcept={handleSearchConcept}
+        onResetConversation={() => {
+          setConceptData(null);
+          setConceptHistory([]);
+          setConceptStreamingText("");
+          setConceptError(null);
+        }}
+        history={conceptHistory}
         initialSelection={selectedConceptText}
       />
 
@@ -669,6 +804,7 @@ function TutorApp({
         onClose={() => setQualityModalOpen(false)}
         data={qualityData}
         loading={qualityLoading}
+        error={qualityError}
       />
 
       <EdgeCaseModal
@@ -683,6 +819,7 @@ function TutorApp({
         onClose={() => setErrorModalOpen(false)}
         data={errorData}
         loading={errorLoading}
+        error={errorExplainError}
       />
     </div>
   );
