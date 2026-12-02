@@ -85,7 +85,7 @@ test("learner workflow: save, hints, run, trace, history, notebook, prediction a
     .getByPlaceholder(/Ask anything/i)
     .fill("Explain recursion from scratch");
   await page.getByRole("button", { name: "Explain", exact: true }).click();
-  await expect(page.getByText("Base case", { exact: false })).toBeVisible();
+  await expect(page.getByText(/^Recursion is a technique where/)).toContainText(/base case/i);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page
     .getByRole("button", { name: "Learning studio", exact: true })

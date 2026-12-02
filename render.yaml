@@ -1,0 +1,29 @@
+# Creates a paid service and a persistent disk. Review Render's price before applying.
+services:
+  - type: web
+    name: adaptive-coding-tutor
+    runtime: python
+    repo: https://github.com/sreebhargava-cpu/coding_tutor
+    branch: feature/online-deployment
+    region: singapore
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    buildCommand: python scripts/render_build.py
+    startCommand: python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/health
+    disk:
+      name: coding-tutor-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        value: sqlite:////var/data/coding_tutor.db
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: PYTHONUNBUFFERED
+        value: "1"

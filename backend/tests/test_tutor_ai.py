@@ -56,6 +56,28 @@ def auth_headers(client, username="tutor_learner"):
 # 1. Gemini Reliability, Prompt Size & Error Handling
 # ------------------------------------------------------------------------------
 
+@pytest.mark.parametrize(
+    "model,legacy",
+    [
+        ("gemini-2.5-flash", True),
+        ("gemini-2.5-flash-lite", True),
+        ("gemini-3.5-flash-lite", False),
+        ("models/gemini-3.5-flash-lite", False),
+    ],
+)
+def test_generation_parameters_match_model_family(monkeypatch, model, legacy):
+    monkeypatch.setattr(ai_service, "_resolve_model", lambda: model)
+    config = ai_service._build_generation_config(
+        system_instruction="Return JSON", temperature=0.25,
+        max_output_tokens=300, expect_json=True,
+    )
+    assert config.system_instruction == "Return JSON"
+    assert config.response_mime_type == "application/json"
+    assert config.max_output_tokens == 300
+    assert (config.temperature is not None) is legacy
+    assert (config.thinking_config is not None) is legacy
+
+
 def test_gemini_retries_and_transparent_fallback(monkeypatch):
     calls = []
 

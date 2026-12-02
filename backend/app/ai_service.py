@@ -62,7 +62,7 @@ def _resolve_api_key() -> str:
 
 
 def _resolve_model() -> str:
-    return (os.environ.get("GEMINI_MODEL") or settings.GEMINI_MODEL or "gemini-2.5-flash").strip()
+    return (os.environ.get("GEMINI_MODEL") or settings.GEMINI_MODEL or "gemini-3.5-flash-lite").strip()
 
 
 def get_gemini_client():
@@ -126,15 +126,18 @@ def _build_generation_config(
 ):
     from google.genai import types
 
-    kwargs: Dict[str, Any] = {
-        "temperature": temperature,
-        "max_output_tokens": max_output_tokens,
-    }
+    model_name = _resolve_model().removeprefix("models/")
+    # Newer Flash models reject the legacy sampling and thinking-budget flags.
+    # Keep their defaults while preserving the existing Gemini 2.5 controls.
+    legacy_controls = model_name.startswith("gemini-2.5-")
+    kwargs: Dict[str, Any] = {"max_output_tokens": max_output_tokens}
+    if legacy_controls:
+        kwargs["temperature"] = temperature
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
     if expect_json:
         kwargs["response_mime_type"] = "application/json"
-    if use_thinking_budget:
+    if use_thinking_budget and legacy_controls:
         kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
     return types.GenerateContentConfig(**kwargs)
 

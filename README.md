@@ -73,4 +73,6 @@ Backend tests create a fresh temporary SQLite database for each test. Browser te
 
 ## Deployment boundaries
 
+For a persistent single-service online deployment, see [DEPLOYMENT.md](DEPLOYMENT.md) and the root `render.yaml`. Hosting keeps the Gemini key on the server and lets laptops share accounts and progress through one HTTPS URL.
+
 Use HTTPS and a reverse proxy with login/API rate limits for public deployment. Sessions are bearer tokens in browser local storage; use trusted dependencies and a restrictive script policy. Classroom statistics represent browser practice results, not tamper-proof examination grades. The worker isolates execution between runs and keeps it off the UI thread; it is not a security boundary for hostile code or a hard memory quota. Password recovery, email verification, and managed production hosting are outside this release.
